@@ -164,24 +164,29 @@ local function Square(parent)
 		self.hover:Show()
 		local letter = pane.letter
 		if not letter then return end
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		local extra = {}
 		if self.money then
-			GameTooltip:AddLine(L.TIP_GOLD:format(U.Coins(self.money)), Skin.RGB("good"))
-		elseif self.item then
-			-- (the game's own tooltip of a letter's item, its count with it; else its link)
-			if GameTooltip.SetInboxItem then
-				Safe(GameTooltip.SetInboxItem, GameTooltip, letter.index, self.item.slot)
-			elseif self.item.link then
-				GameTooltip:SetHyperlink(self.item.link)
-			end
-			if letter.cod > 0 then GameTooltip:AddLine(L.TIP_COD:format(U.Coins(letter.cod)), Skin.RGB("bad")) end
+			extra[1] = { L.TIP_GOLD:format(U.Coins(self.money)), Skin.RGB("good") }
+		elseif self.item and letter.cod > 0 then
+			extra[1] = { L.TIP_COD:format(U.Coins(letter.cod)), Skin.RGB("bad") }
 		end
-		GameTooltip:AddLine(letter.cod > 0 and L.SQUARE_PAY or L.SQUARE_TAKE, Skin.RGB("muted"))
-		GameTooltip:Show()
+		extra[#extra + 1] = { letter.cod > 0 and L.SQUARE_PAY or L.SQUARE_TAKE, Skin.RGB("muted") }
+		if self.item and not self.money and Skin.ShowGameTip then
+			-- (the game's own tooltip of a letter's item, its count with it; else its link)
+			Skin.ShowGameTip(self, function(tip)
+				if tip.SetInboxItem then
+					Safe(tip.SetInboxItem, tip, letter.index, self.item.slot)
+				elseif self.item.link then
+					tip:SetHyperlink(self.item.link)
+				end
+			end, "ANCHOR_RIGHT", extra)
+		else
+			Skin.ShowTip(self, extra, "ANCHOR_RIGHT")
+		end
 	end)
 	square:SetScript("OnLeave", function(self)
 		self.hover:Hide()
-		GameTooltip:Hide()
+		Skin.HideTip(self)
 	end)
 	square:SetScript("OnClick", function(self)
 		local letter = pane.letter

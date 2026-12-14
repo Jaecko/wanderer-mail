@@ -339,23 +339,23 @@ local function Square(slot)
 	square:SetScript("OnDragStart", function(self) if self.item then Safe(rawget(_G, "ClickSendMailItemButton"), self.slot) end end)
 	square:SetScript("OnEnter", function(self)
 		self.hover:Show()
-		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 		if self.item then
-			if GameTooltip.SetSendMailItem then
-				Safe(GameTooltip.SetSendMailItem, GameTooltip, self.slot)
-			elseif self.item.link then
-				GameTooltip:SetHyperlink(self.item.link)
+			if Skin.ShowGameTip then
+				Skin.ShowGameTip(self, function(tip)
+					if tip.SetSendMailItem then
+						Safe(tip.SetSendMailItem, tip, self.slot)
+					elseif self.item.link then
+						tip:SetHyperlink(self.item.link)
+					end
+				end, "ANCHOR_RIGHT", { { L.ATTACHED_TIP, Skin.RGB("muted") } })
 			end
-			GameTooltip:AddLine(L.ATTACHED_TIP, Skin.RGB("muted"))
 		else
-			local r, g, b = Skin.RGB("text")
-			GameTooltip:AddLine(Pad() and L.ATTACH_HINT_PAD or L.ATTACH_HINT, r, g, b, true)
+			Skin.ShowTip(self, { { Pad() and L.ATTACH_HINT_PAD or L.ATTACH_HINT, Skin.RGB("text") } }, "ANCHOR_RIGHT")
 		end
-		GameTooltip:Show()
 	end)
 	square:SetScript("OnLeave", function(self)
 		self.hover:Hide()
-		GameTooltip:Hide()
+		Skin.HideTip(self)
 	end)
 	return square
 end
