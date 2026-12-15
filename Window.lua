@@ -71,6 +71,8 @@ local function PlaceGameWindow() if placeGame then placeGame() end end
 
 local function HookGameWindow()
 	if placeGame or not MailFrame then return end
+	-- Kept off-screen, not tucked: Mail.lua reads InboxFrame/SendMailFrame:IsVisible() and polls SendMailFrame's OnUpdate (the
+	-- guard line, the chips, the letters' marks), none of which exists under a hidden parent; the take buttons would vanish.
 	placeGame = Skin.AsideGameWindow(MailFrame, function() return atMailbox and mode == "wanderer" end)
 	-- (the game puts its window away when the mailbox is out of reach, you walking off: the visit ends with it)
 	MailFrame:HookScript("OnHide", function() if ns.VisitEnded then ns.VisitEnded() end end)
