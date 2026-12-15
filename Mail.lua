@@ -632,13 +632,10 @@ end
 -- The game's own button, when this version of the game has one.
 local function GameHasButton() return _G.OpenAllMail ~= nil end
 
--- Another addon's buttons at the mailbox (Postal, TSM's mail): ours step aside, never two of each.
-function ns.OtherButtons() return W and W.Yields and W.Yields("mailButtons") or nil end
-
--- Our take buttons: asked for (an option, on) and no other addon's.
+-- Our take buttons (an option, on).
 function ButtonsOn()
 	local settings = Settings()
-	return On() and settings.buttons ~= false and not ns.OtherButtons()
+	return On() and settings.buttons ~= false
 end
 
 -- Wanderer's mailbox in use at this mailbox (Window.lua), else false.
@@ -1334,9 +1331,8 @@ function ns.Init()
 		slash = "/wmail",
 		title = L.ADDON,
 		news = L.NEWS_LINES,
-		-- (window: Wanderer's mailbox in place of the game's; its default follows Postal and TradeSkillMaster until
-		-- you choose, see ns.WindowWanted)
-		defaults = { enabled = true, window = true, windowChosen = false, buttons = true, summary = true, recipients = true,
+		-- (window: Wanderer's mailbox in place of the game's)
+		defaults = { enabled = true, window = true, buttons = true, summary = true, recipients = true,
 			leaving = true, soonestFirst = false, guard = true },
 		refresh = function() ns.Refresh() end,
 		-- (the card first: what it says, then the buttons it holds)
@@ -1347,15 +1343,12 @@ function ns.Init()
 			if ns.WindowWanted then
 				ns.WindowWanted()
 				o.Under(o.Checkbox("mail", "window", L.WINDOW_SETTING, L.WINDOW_SETTING_DESC, function()
-					local settings = Settings()
-					if settings then settings.windowChosen = true end
 					if ns.WindowSettingChanged then ns.WindowSettingChanged() end
 					ns.Refresh()
 				end), enabled, on)
 			end
 			o.Under(o.Checkbox("mail", "summary", L.SUMMARY, L.SUMMARY_DESC, ns.Refresh), enabled, on)
-			local buttons = o.Under(o.Checkbox("mail", "buttons", L.BUTTONS, L.BUTTONS_DESC, ns.Refresh), enabled, on)
-			o.Yield(buttons, "mailButtons")
+			o.Under(o.Checkbox("mail", "buttons", L.BUTTONS, L.BUTTONS_DESC, ns.Refresh), enabled, on)
 			o.Under(o.Checkbox("mail", "soonestFirst", L.SOONEST, L.SOONEST_DESC), enabled, on)
 			o.Under(o.Checkbox("mail", "recipients", L.RECIPIENTS, L.RECIPIENTS_DESC, ns.Refresh), enabled, on)
 			o.Under(o.Checkbox("mail", "guard", L.GUARD, L.GUARD_DESC, ns.Refresh), enabled, on)

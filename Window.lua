@@ -30,13 +30,13 @@ local function On()
 	return settings and settings.enabled and true or false
 end
 
--- Wanderer's mailbox wanted. Postal or TradeSkillMaster's mailing loaded (they work in the game's window): off,
--- until you choose; your choice then kept whatever is loaded.
-local function Yielded() return W.Yields and W.Yields("mailButtons") ~= nil or false end
+-- Wanderer's mailbox wanted (an option).
 function ns.WindowWanted()
 	local settings = Settings()
 	if type(settings) ~= "table" then return false end
-	if not settings.windowChosen then settings.window = not Yielded() end
+	-- (before 1.3.14 it was off with Postal or TradeSkillMaster until you chose: not your choice, on again once)
+	if settings.windowChosen == false then settings.window = true end
+	settings.windowChosen = nil
 	return settings.window ~= false
 end
 
@@ -44,7 +44,7 @@ end
 -- game's window then, as before).
 local function LinkWanted()
 	local settings = Settings()
-	return On() and not (settings.windowChosen and settings.window == false)
+	return On() and settings.window ~= false
 end
 
 -- Wanderer's mailbox is the one used at this mailbox now.
