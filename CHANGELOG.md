@@ -1,4 +1,6 @@
-# Wanderer Mail 1.3.11
+# Wanderer Mail 1.3.13
 
 ### Changed
-- With the game's look (a choice under Wanderer's Appearance): the item squares of a letter and of the Send page drawn with the game's own parts, its lit and chosen rows, its dividers and colors. Needs Wanderer 1.4.89.
+- Tooltips go through Wanderer: the game's details of items and spells, Wanderer's words after them (needs Wanderer 1.4.163).
+### Fixed
+- Needs Wanderer 1.4.171: an older Wanderer is told instead of tooltips that silently go missing.
