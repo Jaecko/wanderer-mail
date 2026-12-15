@@ -194,7 +194,11 @@ local function Square(parent)
 		if self.item and ItemClick(self.item.link) then return end
 		if ns.Running() then return end
 		Skin.Play("click")
-		if self.money then return Safe(TakeInboxMoney, letter.index) end
+		if self.money then
+			-- (a stranger's gold asked first)
+			local index, sender, subject = letter.index, letter.sender, letter.subject
+			return ns.ByHand(index, function() if ns.SameLetter(index, sender, subject) then Safe(TakeInboxMoney, index) end end)
+		end
 		if not self.item then return end
 		if letter.cod > 0 then return AskPay(letter, self.item.slot) end
 		Safe(TakeInboxItem, letter.index, self.item.slot)

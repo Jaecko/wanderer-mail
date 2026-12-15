@@ -211,6 +211,16 @@ local LOCALES = {
 		COD_NEEDS_AMOUNT = "Say how much to ask on delivery.",
 		ASK_SEND_GOLD = "Send %s to %s?",
 		ASK_SEND_COD = "Send this letter to %s, %s to pay on delivery?",
+		STRANGERS = "Gold from strangers stays in the mailbox",
+		STRANGERS_DESC = "A take of many (Take all, a group, the gold only) leaves whole any letter with gold from a player you do not know. Known: your characters, friends, guild, group, players you wrote to lately and senders you accepted. The auction house's and the game's letters pass as before. Taking such a letter by hand asks first.",
+		RESULT_STRANGER_ONE = "1 letter with gold from a stranger left",
+		RESULT_STRANGER = "%d letters with gold from a stranger left",
+		RESULT_WAITING_ONE = "1 letter left: your friends or guild list is not loaded yet",
+		RESULT_WAITING = "%d letters left: your friends or guild list is not loaded yet",
+		ASK_STRANGER = "%s is a stranger to you and sends %s. Take this gold?",
+		ASK_STRANGER_ALWAYS = "Always accept from %s",
+		CHIP_STRANGER = "Unknown",
+		TIP_STRANGER = "From a stranger: a take of many leaves this gold.",
 	},
 }
 ns.LOCALES = LOCALES

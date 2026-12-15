@@ -49,6 +49,9 @@ function ns.ReadLetter(index)
 	letter.kind = ns.LetterKind(index)
 	letter.group = ns.LetterGroup(index, letter.kind)
 	letter.canDelete = Clean(Safe(InboxItemCanDelete, index)) and true or false
+	-- (gold from a name you do not know: left by a take of many, marked in the list; not while your lists are still to come)
+	letter.stranger = ns.StrangerOf(index, letter.kind)
+	if letter.stranger == "waiting" then letter.stranger = nil end
 	-- Its icon: to pay on delivery (a receipt), its first item, its gold, a package, its paper.
 	local first = letter.items[1]
 	if letter.cod > 0 then
@@ -137,6 +140,7 @@ local function LetterTip(letter)
 		end
 	end
 	if letter.money > 0 then lines[#lines + 1] = { L.TIP_GOLD:format(U.Coins(letter.money)), Skin.RGB("good") } end
+	if letter.stranger then lines[#lines + 1] = { L.TIP_STRANGER, Skin.RGB("warn") } end
 	if letter.cod > 0 then lines[#lines + 1] = { L.TIP_COD:format(U.Coins(letter.cod)), Skin.RGB("bad") } end
 	local fate = ns.LetterFate(letter.index, true)
 	if fate then lines[#lines + 1] = { fate, Skin.RGB("muted") } end
@@ -179,6 +183,7 @@ local function Dress(row)
 	row.subject = Skin.Text(row, "GameTooltipTextSmall", "muted")
 	row.subject:SetJustifyH("LEFT")
 	if row.subject.SetWordWrap then row.subject:SetWordWrap(false) end
+	row.stranger = Skin.Chip(row)
 	row.holds = Skin.Text(row, "GameTooltipTextSmall", "soft")
 	row.holds:SetJustifyH("RIGHT")
 	row.holds:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -4)
@@ -210,6 +215,7 @@ local function DrawRow(row, entry)
 	local letter = entry and entry.letter
 	row.dot:SetShown(letter ~= nil and not letter.read)
 	row.subject:SetShown(letter ~= nil)
+	if not letter then row.stranger:Set(nil) end
 	row.holds:SetShown(letter ~= nil)
 	row.when:SetShown(letter ~= nil)
 	-- A group's heading: its own "Take all", while something there can be taken (or while it takes).
@@ -224,8 +230,16 @@ local function DrawRow(row, entry)
 	row.name:ClearAllPoints()
 	row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 1)
 	row.name:SetPoint("RIGHT", row, "RIGHT", -(RIGHT_WIDTH + 16), 0)
+	-- (the "Unknown" chip first on the subject's line)
+	row.stranger:ClearAllPoints()
+	row.stranger:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -2)
+	row.stranger:Set(letter.stranger and L.CHIP_STRANGER or nil, "gold")
 	row.subject:ClearAllPoints()
-	row.subject:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -1)
+	if letter.stranger then
+		row.subject:SetPoint("BOTTOMLEFT", row.stranger, "BOTTOMRIGHT", 6, 2)
+	else
+		row.subject:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -1)
+	end
 	row.subject:SetPoint("RIGHT", row, "RIGHT", -(RIGHT_WIDTH + 16), 0)
 	-- (the auction house's: who sent it under what happened; else the subject)
 	local under = letter.group == "auction" and (letter.sender or letter.subject) or letter.subject

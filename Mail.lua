@@ -38,6 +38,7 @@ local function DB()
 	WandererMailDB = type(WandererMailDB) == "table" and WandererMailDB or {}
 	local db = WandererMailDB
 	db.recent = type(db.recent) == "table" and db.recent or {}
+	db.accepted = type(db.accepted) == "table" and db.accepted or {}
 	return db
 end
 
@@ -256,7 +257,7 @@ end
 -- Wanderer's mailbox, a group's ("people": the players', "others": the game's own); never one to pay on delivery,
 -- nor a game master's in a take of many (the game's own "Open all" leaves it too: taken one letter at a time).
 local function FromGM(index) return Clean((select(13, Safe(GetInboxHeaderInfo, index)))) and true or false end
-local function Wanted(mode, kind, index)
+local function Matches(mode, kind, index)
 	if kind == "cod" then return false end
 	if mode ~= "letter" and FromGM(index) then return false end
 	if mode == "auction" then return AUCTION[kind] or false end
@@ -266,6 +267,22 @@ local function Wanted(mode, kind, index)
 	if mode == "others" then return Group(index, kind) == "others" end
 	if mode == "letter" then return only ~= nil and index == only[1] and SameLetter(index, only[2], only[3]) end
 	return true
+end
+-- A take of many leaves a stranger's gold in its letter (the letter taken by hand asks first: ByHand, below).
+local function Wanted(mode, kind, index)
+	if not Matches(mode, kind, index) then return false end
+	return mode == "letter" or not ns.StrangerOf(index, kind)
+end
+
+-- The letters a take of this mode leaves for their gold: from a stranger, or while a list of yours is missing.
+local function LeftOut(mode)
+	local strangers, waiting = 0, 0
+	for index = 1, Letters() do
+		local kind = Kind(index)
+		local state = Matches(mode, kind, index) and ns.StrangerOf(index, kind)
+		if state == "stranger" then strangers = strangers + 1 elseif state then waiting = waiting + 1 end
+	end
+	return strangers, waiting
 end
 
 -- How many things a take will ask for (each gold, each item; the gold only: the gold): its progress.
@@ -423,6 +440,11 @@ local function Finish(natural)
 			AskServer(goOn)
 		end
 	end
+	if mode ~= "letter" then
+		local strangers, waiting = LeftOut(mode)
+		if strangers > 0 then result[#result + 1] = Skin.Colorize(U.Plural(strangers, L.RESULT_STRANGER_ONE, L.RESULT_STRANGER), "warn") end
+		if waiting > 0 then result[#result + 1] = Skin.Colorize(U.Plural(waiting, L.RESULT_WAITING_ONE, L.RESULT_WAITING), "warn") end
+	end
 	only = nil
 	ns.lastResult = table.concat(result, U.SEPARATOR)
 	Said(ns.lastResult)
@@ -579,8 +601,11 @@ local function GameTakesOnClick() return rawget(_G, "AutoLootMailItem") ~= nil o
 local function TakeLetter(index)
 	local _, _, sender, subject, _, cod = Safe(GetInboxHeaderInfo, index)
 	if (Clean(cod) or 0) > 0 then return end
-	only = { index, Clean(sender), Clean(subject) }
-	Start("letter")
+	sender, subject = Clean(sender), Clean(subject)
+	ns.ByHand(index, function()
+		only = { index, sender, subject }
+		Start("letter")
+	end)
 end
 ns.TakeLetter = TakeLetter
 ns.SameLetter = SameLetter
@@ -818,7 +843,7 @@ local function BuildCard()
 	card.bar = Skin.ProgressLine(card, 3)
 	card.result = Skin.Text(card, "GameTooltipTextSmall", "soft")
 	card.result:SetJustifyH("LEFT")
-	card:HookScript("OnShow", function(self) self:SetScale(Skin.Scale()) end)
+	card:HookScript("OnShow", function(self) self:SetScale(Skin.FitScale(self)) end)
 end
 
 -- Its pieces stacked from the top, those shown only; its height to fit them.
@@ -1085,22 +1110,127 @@ ns.Recipients = Recipients
 -- none of yours, nor written to lately, a friend or of your guild (a typo, a name filled in by the game); or when
 -- it asks one of your own characters to pay on delivery. Read only: the game's Send button stays the only one.
 
--- Every name you know: short name -> "mine", "recent", "friend" or "guild" (read again every few seconds at most:
--- a guild's roster is long).
+-- Your Battle.net friends' characters now playing: { name }.
+local function BattleNetNames()
+	local list = {}
+	local bn = rawget(_G, "C_BattleNet")
+	if not (bn and bn.GetFriendAccountInfo) then return list end
+	for index = 1, Clean(Safe(rawget(_G, "BNGetNumFriends"))) or 0 do
+		local info = Safe(bn.GetFriendAccountInfo, index)
+		local game = type(info) == "table" and info.gameAccountInfo
+		local name = type(game) == "table" and Clean(game.characterName)
+		if type(name) == "string" and name ~= "" then list[#list + 1] = { name = name } end
+	end
+	return list
+end
+
+-- The members of your group now: { { name } }.
+local function GroupNames()
+	local list = {}
+	local raid = Clean(Safe(rawget(_G, "IsInRaid"))) and true or false
+	for index = 1, Clean(Safe(rawget(_G, "GetNumGroupMembers"))) or 0 do
+		local name = Clean(Safe(UnitName, (raid and "raid" or "party") .. index))
+		if type(name) == "string" and name ~= "" then list[#list + 1] = { name = name } end
+	end
+	return list
+end
+
+-- Every name you know: short name -> "mine", "recent", "friend", "guild", "group" or "accepted" (read again every
+-- few seconds at most: a guild's roster is long).
 local knownNames, knownAt
 local function KnownNames()
 	local now = GetTime()
 	if knownNames and now - knownAt < 5 then return knownNames end
 	local known = {}
 	knownNames, knownAt = known, now
+	local function Know(name, how)
+		name = Short(name)
+		known[name] = known[name] or how
+	end
 	for _, who in ipairs(W.Characters(true)) do
 		if who.name then known[Short(who.name)] = "mine" end
 	end
 	known[Short(Clean(Safe(UnitName, "player")))] = "mine"
-	for _, name in ipairs(DB().recent) do known[Short(name)] = known[Short(name)] or "recent" end
-	for _, friend in ipairs(Friends()) do known[Short(friend.name)] = known[Short(friend.name)] or "friend" end
-	for _, member in ipairs(Guild()) do known[Short(member.name)] = known[Short(member.name)] or "guild" end
+	for _, name in ipairs(DB().recent) do Know(name, "recent") end
+	for _, friend in ipairs(Friends()) do Know(friend.name, "friend") end
+	for _, friend in ipairs(BattleNetNames()) do Know(friend.name, "friend") end
+	for _, member in ipairs(Guild()) do Know(member.name, "guild") end
+	for _, member in ipairs(GroupNames()) do Know(member.name, "group") end
+	for name in pairs(DB().accepted) do Know(name, "accepted") end
 	return known
+end
+
+-- Your friends' and guild's lists, asked for (the game gives none until something asks): at most every few seconds.
+local LISTS_WAIT = 5 -- seconds the lists have to come before an empty friends list is believed
+local listsAskedAt, friendsHeard
+local function AskLists()
+	local now = GetTime()
+	if listsAskedAt and now - listsAskedAt < LISTS_WAIT then return end
+	listsAskedAt = now
+	local guild = C_GuildInfo and C_GuildInfo.GuildRoster or rawget(_G, "GuildRoster")
+	if Clean(Safe(rawget(_G, "IsInGuild"))) and guild then pcall(guild) end
+	local friends = C_FriendList and C_FriendList.ShowFriends
+	if friends then pcall(friends) end
+end
+ns.AskLists = AskLists
+
+-- A list of yours the game has not given yet (the guild's roster, the friends): the lists are asked for again.
+local function ListsMissing()
+	local count = rawget(_G, "GetNumGuildMembers")
+	local waiting = Clean(Safe(rawget(_G, "IsInGuild"))) and count and (Clean(Safe(count)) or 0) == 0
+	local friends = C_FriendList and C_FriendList.GetNumFriends
+	if not waiting and friends and not friendsHeard and (Clean(Safe(friends)) or 0) == 0
+		and (not listsAskedAt or GetTime() - listsAskedAt < LISTS_WAIT) then
+		waiting = true
+	end
+	if waiting then AskLists() end
+	return waiting and true or false
+end
+
+-- Heard from the game: a list came (read again at once).
+function ns.ListsChanged(event)
+	if event == "FRIENDLIST_UPDATE" then friendsHeard = true end
+	knownNames = nil
+end
+
+-- Whether a letter's gold is a stranger's: nil (it is not: no gold, the game's or the auction house's letter, a name you
+-- know), "stranger" (a name you do not know), or "waiting" (a list of yours is missing: not read as strangers).
+function ns.StrangerOf(index, kind)
+	local settings = Settings()
+	if not (On() and settings.strangers ~= false) then return nil end
+	kind = kind or Kind(index)
+	if kind ~= "player" or Group(index, kind) ~= "players" then return nil end
+	local _, _, sender, _, money = Safe(GetInboxHeaderInfo, index)
+	if (Clean(money) or 0) <= 0 then return nil end
+	sender = Clean(sender)
+	if type(sender) ~= "string" or sender == "" then return "stranger" end
+	if KnownNames()[Short(sender)] then return nil end
+	return ListsMissing() and "waiting" or "stranger"
+end
+
+-- A sender accepted for good (per character).
+local function Accept(sender)
+	sender = Short(sender)
+	if #sender < 2 then return end
+	DB().accepted[sender] = true
+	knownNames = nil
+	ns.Refresh()
+end
+
+-- Something done by hand with a letter: a stranger's gold asked first (who, how much), a box to always accept the
+-- sender; anything else done at once. go() runs only while the letter is still the one asked about.
+function ns.ByHand(index, go)
+	if not ns.StrangerOf(index) then return go() end
+	local _, _, sender, subject, money = Safe(GetInboxHeaderInfo, index)
+	sender, subject, money = Clean(sender), Clean(subject), Clean(money) or 0
+	local always = false
+	local check = { label = L.ASK_STRANGER_ALWAYS:format(sender or "?"), get = function() return always end,
+		set = function(on) always = on and true or false end }
+	Skin.Ask(L.ASK_STRANGER:format(sender or "?", U.Coins(money)), function()
+		if not On() or not SameLetter(index, sender, subject) then return end
+		if always and sender then Accept(sender) end
+		go()
+	end, { check = check })
 end
 
 -- What the letter you write carries: gold sent, an amount to pay on delivery, items.
@@ -1333,7 +1463,7 @@ function ns.Init()
 		news = L.NEWS_LINES,
 		-- (window: Wanderer's mailbox in place of the game's)
 		defaults = { enabled = true, window = true, buttons = true, summary = true, recipients = true,
-			leaving = true, soonestFirst = false, guard = true },
+			leaving = true, soonestFirst = false, guard = true, strangers = true },
 		refresh = function() ns.Refresh() end,
 		-- (the card first: what it says, then the buttons it holds)
 		options = function(o)
@@ -1352,6 +1482,7 @@ function ns.Init()
 			o.Under(o.Checkbox("mail", "soonestFirst", L.SOONEST, L.SOONEST_DESC), enabled, on)
 			o.Under(o.Checkbox("mail", "recipients", L.RECIPIENTS, L.RECIPIENTS_DESC, ns.Refresh), enabled, on)
 			o.Under(o.Checkbox("mail", "guard", L.GUARD, L.GUARD_DESC, ns.Refresh), enabled, on)
+			o.Under(o.Checkbox("mail", "strangers", L.STRANGERS, L.STRANGERS_DESC), enabled, on)
 			o.Under(o.Checkbox("mail", "leaving", L.LEAVING, L.LEAVING_DESC), enabled, on)
 		end,
 	})
@@ -1369,7 +1500,8 @@ function ns.Init()
 	hooksecurefunc("SendMail", function(name) lastRecipient = Clean(name) end)
 	-- (the bags, the inbox and the error lines heard only while the mailbox is open)
 	local events = CreateFrame("Frame")
-	local AT_MAILBOX = { "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "UI_ERROR_MESSAGE" }
+	local AT_MAILBOX = { "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "UI_ERROR_MESSAGE", "GUILD_ROSTER_UPDATE",
+		"FRIENDLIST_UPDATE" }
 	local function AtMailbox(on)
 		for _, event in ipairs(AT_MAILBOX) do
 			pcall(on and events.RegisterEvent or events.UnregisterEvent, events, event)
@@ -1388,9 +1520,11 @@ function ns.Init()
 		end
 		if event == "MAIL_SHOW" then
 			AtMailbox(true)
-			-- (the guild's roster asked for: the game gives none until something asks, and its members are known names)
-			local guild = C_GuildInfo and C_GuildInfo.GuildRoster or rawget(_G, "GuildRoster")
-			if On() and Clean(Safe(rawget(_G, "IsInGuild"))) and guild then pcall(guild) end
+			-- (the guild's roster and the friends asked for: the game gives none until something asks, and they are known names)
+			if On() then
+				listsAskedAt = nil
+				AskLists()
+			end
 		end
 		if event == "MAIL_SEND_SUCCESS" then
 			-- (switched off: nobody remembered)
@@ -1400,6 +1534,10 @@ function ns.Init()
 		if event == "UI_ERROR_MESSAGE" then
 			if running then ns.Refused(Clean(message)) end
 			return
+		end
+		if event == "GUILD_ROSTER_UPDATE" or event == "FRIENDLIST_UPDATE" then
+			ns.ListsChanged(event)
+			return refreshSoon()
 		end
 		if event == "MAIL_SHOW" then Build() end
 		-- (what this character keeps in its mailbox, for the notice on the others)
