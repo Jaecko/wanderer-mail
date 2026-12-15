@@ -280,6 +280,7 @@ local function Reopen()
 	reopen:SetFrameStrata("HIGH")
 	reopen:SetPoint("BOTTOMRIGHT", MailFrame, "TOPRIGHT", 0, 4)
 	reopen:Hide()
+	if Skin.PadLone then Skin.PadLone(reopen) end
 end
 
 -- The visit over (the mailbox closed): everything put away.

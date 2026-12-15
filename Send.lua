@@ -280,15 +280,16 @@ end
 
 -- The page -----------------------------------------------------------------------------------------------------------
 
--- With a controller: a field is written in a question of the kit (a keyboard's words), its button over it.
-local function PadType(input, prompt, letters, after)
+-- With a controller: a field is written in a question of the kit (a keyboard's words), its button over it (over: what it
+-- covers, when that is not the field itself).
+local function PadType(input, prompt, letters, over)
+	over = over or input
 	local button = CreateFrame("Button", nil, page)
-	button:SetAllPoints(input)
-	button:SetFrameLevel((input:GetFrameLevel() or 1) + 5)
+	button:SetAllPoints(over)
+	button:SetFrameLevel((over:GetFrameLevel() or 1) + 5)
 	button:SetScript("OnClick", function()
 		Skin.AskText(prompt, input:GetText() or "", function(text)
 			input:SetText(text or "")
-			if after then after() end
 			ns.DrawSend()
 		end, letters, true)
 	end)
@@ -516,7 +517,9 @@ function ns.BuildSend(frame)
 	form.padMoney:Hide()
 	form.padName = PadType(form.name, L.TO_HINT, 77)
 	form.padSubject = PadType(form.subject, L.SUBJECT_HINT, 64)
-	form.padBody = PadType(form.paper, L.MESSAGE_HINT, 500)
+	form.padBody = PadType(form.body, L.MESSAGE_HINT, 500, form.paper)
+	-- (the list of names stays above the name's own button)
+	form.pick:SetFrameLevel((form.padName:GetFrameLevel() or 1) + 1)
 	-- The foot: the postage, a word on what happened, "Clear", "Send".
 	local foot = CreateFrame("Frame", nil, page)
 	foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 0)
