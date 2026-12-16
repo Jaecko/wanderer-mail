@@ -368,7 +368,12 @@ local function Step(now, direction)
 	return math.max(0, now + direction * size)
 end
 
-local function Caption(text) return Skin.Caps(page, text, "kicker") end
+-- (one line: its box is that of one line)
+local function Caption(text)
+	local caps = Skin.Caps(page, text, "kicker")
+	caps:SetWordWrap(false)
+	return caps
+end
 
 function ns.BuildSend(frame)
 	page = frame
@@ -574,15 +579,19 @@ local function Layout(width, height)
 	Put(form.attachCaps, right, 0)
 	form.attachCount:ClearAllPoints()
 	form.attachCount:SetPoint("LEFT", form.attachCaps, "RIGHT", 8, 0)
+	-- (the squares grow with the room the right column gains, as far as 72)
+	local box = Skin.Within(SQUARE + math.floor((rightWidth - 400) / PER_ROW), SQUARE, 72)
 	local rows = math.ceil(MAX_SEND / PER_ROW)
-	Put(form.drop, right, 16, PER_ROW * (SQUARE + SQUARE_GAP), rows * (SQUARE + SQUARE_GAP))
+	Put(form.drop, right, 16, PER_ROW * (box + SQUARE_GAP), rows * (box + SQUARE_GAP))
 	for slot, square in ipairs(form.squares) do
 		local column, row = (slot - 1) % PER_ROW, math.floor((slot - 1) / PER_ROW)
-		Put(square, right + column * (SQUARE + SQUARE_GAP), 16 + row * (SQUARE + SQUARE_GAP))
+		square:SetSize(box, box)
+		Put(square, right + column * (box + SQUARE_GAP), 16 + row * (box + SQUARE_GAP))
 	end
-	local below = 16 + rows * (SQUARE + SQUARE_GAP)
+	local below = 16 + rows * (box + SQUARE_GAP)
 	Put(form.attachHint, right, below + 2, rightWidth)
-	below = below + 40
+	-- (its words on as many lines as they take)
+	below = below + math.max(40, U.Measure(form.attachHint, "GetStringHeight", 12) + 14)
 	Put(form.moneyCaps, right, below)
 	Put(form.choices, right, below + 16)
 	Put(form.money, right, below + 16 + 28 + 10)

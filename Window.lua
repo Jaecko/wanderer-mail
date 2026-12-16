@@ -14,7 +14,7 @@ local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 local WIDTH, HEIGHT = 960, 640 -- at first; then as you leave it
-local MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT = 880, 580, 1500, 1100
+local MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT = 780, 540, 1500, 1100
 ns.SOON_DAYS = 3 -- a letter leaving within this many days is said in the warning colour
 
 local window, reopen, placeGame
@@ -145,80 +145,82 @@ function ns.ShowTab(name)
 	Draw()
 end
 
-local function Create()
-	window = Skin.CreateWindow("WandererMailWindow", "MEDIUM")
-	Skin.Dress(window, { "TOPLEFT", UIParent, "TOPLEFT", 24, -110 }, "mailPos")
-	-- (the game's own sounds of the mailbox; quiet when the visit itself opens or ends: the game's window plays them)
-	Skin.Sounds(window, "IG_CHARACTER_INFO_OPEN", "IG_CHARACTER_INFO_CLOSE")
+-- Its pieces, made once by Skin.Window (the frame, heading, sounds and size are the maker's).
+local function Build(self)
+	window = self
+	local margin = self.margin
 	-- (opened silently at the mailbox, yet by the player: the controller comes to it, Wanderer's Pad.lua)
-	window.padTakes = true
-	local saved = Settings() and Settings().size
-	window:SetSize(Skin.Within(saved and saved[1] or WIDTH, MIN_WIDTH, MAX_WIDTH), Skin.Within(saved and saved[2] or HEIGHT, MIN_HEIGHT, MAX_HEIGHT))
-	local _, title, margin = Skin.Header(window, L.KICKER, "", { margin = 10, settings = "ext:mail" }, "GameFontNormalLarge")
-	window.title, window.margin = title, margin
+	self.padTakes = true
+	-- (one line, in a box as tall as the line: the chips come right under it)
+	self.title:SetSize(320, 20)
+	self.title:SetWordWrap(false)
 	-- The game's own window, and your money, on the right (the cog and the cross after them).
-	window.game = Skin.SmallButton(window, Skin.GlyphText("move", "label") .. " " .. L.GAME_WINDOW, function() ns.UseGame() end,
+	self.game = Skin.SmallButton(self, Skin.GlyphText("move", "label") .. " " .. L.GAME_WINDOW, function() ns.UseGame() end,
 		L.GAME_WINDOW_DESC)
 	-- (the game look: the title in the game's bar; the button level with the cog, the chips on a line of their own
 	-- under it, the tabs under them: all higher by the title's room)
 	local gameLook = Skin.GameWindows and Skin.GameWindows()
-	window.gameLook = gameLook
-	if gameLook and window.cog then window.game:SetPoint("RIGHT", window.cog, "LEFT", -6, 0)
-	else window.game:SetPoint("TOPRIGHT", window, "TOPRIGHT", -(margin + 54), -margin + 2) end
-	window.money = Skin.Text(window, "GameTooltipText", "soft")
-	window.money:SetPoint("RIGHT", window.game, "LEFT", -18, 0)
+	self.gameLook = gameLook
+	if gameLook and self.cog then self.game:SetPoint("RIGHT", self.cog, "LEFT", -6, 0)
+	else self.game:SetPoint("TOPRIGHT", self, "TOPRIGHT", -(margin + 54), -margin + 2) end
+	self.money = Skin.Text(self, "GameTooltipText", "soft")
+	self.money:SetPoint("RIGHT", self.game, "LEFT", -18, 0)
 	-- What waits, in a row of chips under the title.
-	window.chips = {
+	self.chips = {
 		gold = Chip(L.CHIP_GOLD_TIP), items = Chip(L.CHIP_ITEMS_TIP), cod = Chip(L.CHIP_COD_TIP),
 		leaving = Chip(function() return window.chips.leaving.tip end), free = Chip(L.CHIP_FREE_TIP),
 	}
 	-- The tabs, over a thin rule.
-	local rule = Skin.Rule(window)
-	rule:SetPoint("TOPLEFT", window, "TOPLEFT", margin, -(margin + (gameLook and 67 or 100)))
-	rule:SetPoint("RIGHT", window, "RIGHT", -margin, 0)
-	window.tabs = Skin.Tabs(window, { { "inbox", L.TAB_RECEIVED }, { "write", L.TAB_WRITE } }, function(name) ns.ShowTab(name) end)
-	window.tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
+	local rule = Skin.Rule(self)
+	rule:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -(margin + (gameLook and 67 or 104)))
+	rule:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
+	self.tabs = Skin.Tabs(self, { { "inbox", L.TAB_RECEIVED }, { "write", L.TAB_WRITE } }, function(name) ns.ShowTab(name) end)
+	self.tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
 	for _, name in ipairs({ "inbox", "write" }) do
-		local page = CreateFrame("Frame", nil, window)
+		local page = CreateFrame("Frame", nil, self)
 		page:SetPoint("TOPLEFT", rule, "BOTTOMLEFT", 0, -12)
-		page:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -margin, margin)
+		page:SetPoint("BOTTOMRIGHT", self, "BOTTOMRIGHT", -margin, margin)
 		page:Hide()
 		pages[name] = page
 	end
 	ns.BuildInbox(pages.inbox)
 	ns.BuildSend(pages.write)
-	-- Its corner: dragged, the window grows or shrinks, its pages with it; its size kept.
-	local function Fit()
-		for _, page in pairs(pages) do
-			if page.Fit then page:Fit() end
-		end
-	end
-	Skin.Resizable(window, {
-		minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT,
-		onResized = function(width, height)
-			W.ChangeEverywhere(function() if Settings() then Settings().size = { width, height } end end)
-		end,
-	})
-	window:HookScript("OnSizeChanged", function()
-		local skin = Skin.Get(window)
-		if skin then skin:Layout() end
-		Fit()
-		Draw()
-	end)
-	window:HookScript("OnShow", function(self)
-		Fit()
-		self:SetScale(Skin.FitScale(self))
-		ns.ShowTab(current)
-	end)
 	-- Closed by hand (its cross, Escape): the visit ends with it, as the game's window does (not when the whole
 	-- interface is hidden, Alt+Z: it is still shown then).
-	window:HookScript("OnHide", function(self)
-		if switching or self:IsShown() or not atMailbox or mode ~= "wanderer" then return end
+	self:HookScript("OnHide", function(shown)
+		if switching or shown:IsShown() or not atMailbox or mode ~= "wanderer" then return end
 		Skin.CancelAsk()
 		Safe(rawget(_G, "CloseMail"))
 	end)
-	Fit()
-	Skin.Get(window):Layout()
+end
+
+-- At every size (dragged by its corner): the pages laid again, what they show drawn again.
+local function Lay()
+	for _, page in pairs(pages) do
+		if page.Fit then page:Fit() end
+	end
+	Draw()
+end
+
+local function Create()
+	Skin.Window({ name = "WandererMailWindow", kicker = L.KICKER, title = "", titleFont = "GameFontNormalLarge", margin = 10, settings = "ext:mail",
+		point = { "TOPLEFT", UIParent, "TOPLEFT", 24, -110 }, save = "mailPos", key = "mail",
+		-- (the game's own sounds of the mailbox; quiet when the visit itself opens or ends: the game's window plays them)
+		sounds = { "IG_CHARACTER_INFO_OPEN", "IG_CHARACTER_INFO_CLOSE" },
+		width = WIDTH, height = HEIGHT, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT, maxWidth = MAX_WIDTH, maxHeight = MAX_HEIGHT,
+		-- (kept in the mail's own settings)
+		size = {
+			get = function() local settings = Settings() return settings and settings.size end,
+			set = function(width, height) W.ChangeEverywhere(function() if Settings() then Settings().size = { width, height } end end) end,
+		},
+		Build = Build,
+		Layout = Lay,
+		-- (shown by the player or the visit: the tab asked for, once laid out)
+		Fit = function(self, spec)
+			self.super.Fit(self, spec)
+			self:HookScript("OnShow", function() ns.ShowTab(current) end)
+		end,
+	})
 end
 
 function ns.OpenWindow(tab)
