@@ -1,6 +1,4 @@
-# Wanderer Mail 1.3.20
+# Wanderer Mail 1.3.21
 
 ### Changed
-- Gold sent alone gets the amount as its subject.
-- The message about the subject of the letter says plainly what it means.
-- Switching between the game's mailbox and Wanderer's goes through Wanderer's shared engine. Needs Wanderer 1.4.206.
+- Follows the new name of Wanderer Guilds (alts of guild members among recipients).
