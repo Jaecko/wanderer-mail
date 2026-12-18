@@ -1096,8 +1096,8 @@ local function Recipients()
 	end
 	for _, member in ipairs(Guild()) do
 		if member.online then
-			-- (with Wanderer Guild: "Alt of Kaelis" under the word)
-			local guild = rawget(_G, "WandererGuild")
+			-- (with Wanderer Guilds: "Alt of Kaelis" under the word)
+			local guild = rawget(_G, "WandererGuilds")
 			local main = guild and guild.MainLine and guild.MainLine(member.name)
 			Add({ name = member.name, label = member.name:match("^([^%-]+)"), tip = main and (L.GUILD_TIP .. "\n" .. main) or L.GUILD_TIP, class = member.class })
 		end
