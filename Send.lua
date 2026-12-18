@@ -170,6 +170,16 @@ local function Give(name, subject, body, copper)
 	ns.DrawSend()
 end
 
+-- Gold in plain words, the game's own ("12 Gold 5 Silver"): the subject of a letter sending only gold.
+local function PlainCoins(copper)
+	local words = {}
+	for _, coin in ipairs({ { "GOLD_AMOUNT", 10000, "%dg" }, { "SILVER_AMOUNT", 100, "%ds" }, { "COPPER_AMOUNT", 1, "%dc" } }) do
+		local count = math.floor(copper / coin[2]) % (coin[2] == 10000 and math.huge or 100)
+		if count > 0 then words[#words + 1] = (rawget(_G, coin[1]) or coin[3]):format(count) end
+	end
+	return table.concat(words, " ")
+end
+
 function ns.SendLetter()
 	if not form or (sending and not sending.stale) then return end
 	local name = strtrim(form.name:GetText() or "")
@@ -178,6 +188,11 @@ function ns.SendLetter()
 	local items = Attached()
 	local copper = Within(form.money:Get())
 	if name == "" then return Say(L.SEND_NEED_NAME, "bad") end
+	-- (gold alone, no subject: the amount becomes it, as the game does)
+	if subject == "" and copper > 0 and not cod then
+		subject = PlainCoins(copper)
+		form.subject:SetText(subject)
+	end
 	if subject == "" then return Say(L.SEND_NEED_SUBJECT, "bad") end
 	if cod and not items[1] then return Say(L.COD_NEEDS_ITEM, "bad") end
 	if cod and copper == 0 then return Say(L.COD_NEEDS_AMOUNT, "bad") end
