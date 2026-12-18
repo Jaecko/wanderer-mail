@@ -1056,16 +1056,12 @@ local function Friends()
 	return list
 end
 
--- Your guild's members, as the game last gave its roster: { { name, class, online } }.
+-- Your guild's members, as the game last gave its roster (Wanderer's U.GuildRoster): { { name (with its realm, as
+-- the game writes it), class, online } }.
 local function Guild()
 	local list = {}
-	local getInfo = rawget(_G, "GetGuildRosterInfo")
-	for index = 1, Clean(Safe(rawget(_G, "GetNumGuildMembers"))) or 0 do
-		local name, _, _, _, _, _, _, _, online, _, class = Safe(getInfo, index)
-		name = Clean(name)
-		if type(name) == "string" and name ~= "" then
-			list[#list + 1] = { name = name, class = Clean(class), online = Clean(online) and true or false }
-		end
+	for _, member in ipairs((U.GuildRoster())) do
+		list[#list + 1] = { name = member.full, class = member.class, online = member.online }
 	end
 	return list
 end
@@ -1172,8 +1168,7 @@ local function AskLists()
 	local now = GetTime()
 	if listsAskedAt and now - listsAskedAt < LISTS_WAIT then return end
 	listsAskedAt = now
-	local guild = C_GuildInfo and C_GuildInfo.GuildRoster or rawget(_G, "GuildRoster")
-	if Clean(Safe(rawget(_G, "IsInGuild"))) and guild then pcall(guild) end
+	if Clean(Safe(rawget(_G, "IsInGuild"))) then U.AskGuildRoster() end
 	local friends = C_FriendList and C_FriendList.ShowFriends
 	if friends then pcall(friends) end
 end
@@ -1289,14 +1284,6 @@ local function Pick(name)
 	if subject and subject.SetFocus and not (U.UsingPad and U.UsingPad()) then Safe(subject.SetFocus, subject) end
 end
 
-local function ClassColor(class)
-	local r, g, b = U.ClassColor(class)
-	if r then return r, g, b end
-	local gold = Skin.COLORS.gold
-	return gold[1], gold[2], gold[3]
-end
-ns.ClassColor = ClassColor
-
 -- The list of who to write to, as Postal and ElvUI offer it: a small arrow at the end of the name's field opens a
 -- clear list beside it (your characters in their class colour with their level, then the players written to
 -- lately); a click writes the name (pick(name): in Wanderer's mailbox, its own field), the field stays yours to
@@ -1305,7 +1292,7 @@ local function OpenRecipients(owner, pick)
 	local rows = {}
 	local list, more = Recipients()
 	for _, who in ipairs(list) do
-		local r, g, b = ClassColor(who.class)
+		local r, g, b = U.ClassRGB(who.class, "gold")
 		local text = who.class and (U.ColorCode(r, g, b) .. (who.label or who.name) .. "|r") or (who.label or who.name)
 		rows[#rows + 1] = { text = text, hint = who.tip, glyph = who.mine and "chevron" or nil,
 			onClick = function() (pick or Pick)(who.name) end }
@@ -1459,7 +1446,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 31 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 34 then return W.Print(L.NEEDS_WANDERER) end
 	W.RegisterExtension({
 		key = "mail",
 		addon = ADDON,

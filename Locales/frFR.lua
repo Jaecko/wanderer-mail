@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Français.
 ns.LOCALES.frFR = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail a besoin d'un Wanderer plus récent (1.4 ou plus) : mettez-le à jour.",
+	NEEDS_WANDERER = "Mail a besoin d'un Wanderer plus récent (1.4.203 ou plus) : mettez-le à jour.",
 	ENABLE = "Wanderer à la boîte aux lettres",
 	ENABLE_DESC = "La fenêtre de boîte aux lettres de Wanderer (ou sa carte à côté de celle du jeu), et vos destinataires à un clic. Désactivé, la fenêtre redevient celle du jeu seul.",
 	SUMMARY = "La carte de la boîte aux lettres",

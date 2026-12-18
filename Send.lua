@@ -621,7 +621,7 @@ local function DrawQuick(width)
 		local who = list[index]
 		button.who = who
 		if who then
-			local r, g, b = ns.ClassColor(who.class)
+			local r, g, b = U.ClassRGB(who.class, "gold")
 			local label = who.label or who.name
 			button:SetLabel(who.class and (U.ColorCode(r, g, b) .. label .. "|r") or label)
 		end

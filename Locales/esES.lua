@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Español.
 ns.LOCALES.esES = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail necesita un Wanderer más reciente (1.4 o posterior): actualízalo.",
+	NEEDS_WANDERER = "Mail necesita un Wanderer más reciente (1.4.203 o posterior): actualízalo.",
 	ENABLE = "Wanderer en el buzón",
 	ENABLE_DESC = "La ventana de buzón propia de Wanderer (o su tarjeta junto a la del juego), y tus destinatarios a un clic. Desactivado, la ventana es solo la del juego.",
 	SUMMARY = "La tarjeta del buzón",

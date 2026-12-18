@@ -17,10 +17,8 @@ local WIDTH, HEIGHT = 960, 640 -- at first; then as you leave it
 local MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT = 780, 540, 1500, 1100
 ns.SOON_DAYS = 3 -- a letter leaving within this many days is said in the warning colour
 
-local window, reopen, placeGame
+local window, swap, endHooked
 local atMailbox = false -- a mailbox open
-local mode = "wanderer" -- this visit: "wanderer" (the game's window out of sight) or "game"
-local switching = false -- Wanderer's window hidden to show the game's (the mailbox stays open)
 local current = "inbox" -- the tab shown: "inbox" or "write"
 local pages = {}
 
@@ -48,7 +46,7 @@ local function LinkWanted()
 end
 
 -- Wanderer's mailbox is the one used at this mailbox now.
-function ns.WindowInUse() return atMailbox and mode == "wanderer" end
+function ns.WindowInUse() return atMailbox and swap ~= nil and swap:Wanderer() end
 function ns.Window() return window end
 function ns.CurrentTab() return current end
 
@@ -67,14 +65,10 @@ ns.TakeChanged = Draw
 
 -- The game's window --------------------------------------------------------------------------------------------
 
-local function PlaceGameWindow() if placeGame then placeGame() end end
-
-local function HookGameWindow()
-	if placeGame or not MailFrame then return end
-	-- Kept off-screen, not tucked: Mail.lua reads InboxFrame/SendMailFrame:IsVisible() and polls SendMailFrame's OnUpdate (the
-	-- guard line, the chips, the letters' marks), none of which exists under a hidden parent; the take buttons would vanish.
-	placeGame = Skin.AsideGameWindow(MailFrame, function() return atMailbox and mode == "wanderer" end)
-	-- (the game puts its window away when the mailbox is out of reach, you walking off: the visit ends with it)
+-- (the game puts its window away when the mailbox is out of reach, you walking off: the visit ends with it)
+local function HookVisitEnd()
+	if endHooked or not MailFrame then return end
+	endHooked = true
 	MailFrame:HookScript("OnHide", function() if ns.VisitEnded then ns.VisitEnded() end end)
 end
 
@@ -99,29 +93,7 @@ local function GameTabWrong(name)
 end
 
 -- The game's window, Wanderer's out of sight (the mailbox stays open). What you were writing goes with it.
-function ns.UseGame()
-	if ns.HandDraft then ns.HandDraft(true) end
-	mode = "game"
-	if window and window:IsShown() then
-		switching = true
-		window:Hide()
-		switching = false
-	end
-	PlaceGameWindow()
-	if reopen then reopen:SetShown(atMailbox and LinkWanted()) end
-	ns.Refresh()
-end
-
--- Wanderer's window, the game's out of sight (on a tab, else the last one). What was written in the game's
--- window comes back with it.
-function ns.UseWanderer(tab)
-	mode = "wanderer"
-	if reopen then reopen:Hide() end
-	PlaceGameWindow()
-	if ns.HandDraft then ns.HandDraft(false) end
-	ns.Refresh()
-	ns.OpenWindow(tab)
-end
+function ns.UseGame() swap:GameOnce() end
 
 -- The window ----------------------------------------------------------------------------------------------------
 
@@ -155,8 +127,7 @@ local function Build(self)
 	self.title:SetSize(320, 20)
 	self.title:SetWordWrap(false)
 	-- The game's own window, and your money, on the right (the cog and the cross after them).
-	self.game = Skin.SmallButton(self, Skin.GlyphText("move", "label") .. " " .. L.GAME_WINDOW, function() ns.UseGame() end,
-		L.GAME_WINDOW_DESC)
+	self.game = Skin.SwapButton(self, swap, L.GAME_WINDOW_DESC, false)
 	-- (the game look: the title in the game's bar; the button level with the cog, the chips on a line of their own
 	-- under it, the tabs under them: all higher by the title's room)
 	local gameLook = Skin.GameWindows and Skin.GameWindows()
@@ -188,7 +159,7 @@ local function Build(self)
 	-- Closed by hand (its cross, Escape): the visit ends with it, as the game's window does (not when the whole
 	-- interface is hidden, Alt+Z: it is still shown then).
 	self:HookScript("OnHide", function(shown)
-		if switching or shown:IsShown() or not atMailbox or mode ~= "wanderer" then return end
+		if shown:IsShown() or not atMailbox or not swap:Wanderer() then return end
 		Skin.CancelAsk()
 		Safe(rawget(_G, "CloseMail"))
 	end)
@@ -274,17 +245,6 @@ end
 
 -- Init ----------------------------------------------------------------------------------------------------------
 
--- The link above the game's window, back to Wanderer's.
-local function Reopen()
-	if reopen or not MailFrame then return end
-	reopen = Skin.SmallButton(UIParent, Skin.GlyphText("chevron", "label") .. " " .. L.WINDOW_LINK, function() ns.UseWanderer() end,
-		L.WINDOW_LINK_DESC)
-	reopen:SetFrameStrata("HIGH")
-	reopen:SetPoint("BOTTOMRIGHT", MailFrame, "TOPRIGHT", 0, 4)
-	reopen:Hide()
-	if Skin.PadLone then Skin.PadLone(reopen) end
-end
-
 -- The visit over (the mailbox closed): everything put away.
 local function Close()
 	atMailbox = false
@@ -294,8 +254,7 @@ local function Close()
 		window.quiet = true
 		window:Hide()
 	end
-	PlaceGameWindow()
-	if reopen then reopen:Hide() end
+	swap:End()
 	if ns.LetterClosed then ns.LetterClosed() end
 	if ns.SendClosed then ns.SendClosed() end
 end
@@ -310,13 +269,32 @@ function ns.InitWindow()
 		return
 	end
 	drawSoon = U.Debounce(0.1, Draw)
+	-- (the game's window kept off-screen, not tucked: Mail.lua reads InboxFrame/SendMailFrame:IsVisible() and polls
+	-- SendMailFrame's OnUpdate (the guard line, the chips, the letters' marks), none of which exists under a hidden parent;
+	-- the take buttons would vanish)
+	swap = Skin.Swap({
+		frame = function() return MailFrame end,
+		wanted = function() return atMailbox and On() and ns.WindowWanted() end,
+		link = L.WINDOW_LINK, linkTip = L.WINDOW_LINK_DESC, linkWanted = LinkWanted,
+		-- (what you were writing goes with the game's window, and comes back with ours)
+		onGame = function()
+			if ns.HandDraft then ns.HandDraft(true) end
+			if window and window:IsShown() then window:Hide() end
+			ns.Refresh()
+		end,
+		onWanderer = function(tab)
+			if ns.HandDraft then ns.HandDraft(false) end
+			ns.Refresh()
+			ns.OpenWindow(tab)
+		end,
+	})
 	-- Wanderer Mail's own refresh (a setting changed, Wanderer switched off): the window follows it; switched off at
 	-- a mailbox, the game's window comes back.
 	local refresh = ns.Refresh
 	function ns.Refresh()
 		refresh()
-		if atMailbox and mode == "wanderer" and not On() then return ns.UseGame() end
-		if reopen and mode == "game" then reopen:SetShown(atMailbox and LinkWanted()) end
+		if atMailbox and not swap.game and not On() then return swap:GameOnce() end
+		if atMailbox and swap.game then swap:Place() end
 		ns.DrawSoon()
 	end
 	local events = CreateFrame("Frame")
@@ -344,17 +322,11 @@ function ns.InitWindow()
 			if not On() then return end
 			atMailbox = true
 			Hear(true)
-			mode = ns.WindowWanted() and "wanderer" or "game"
-			-- The game's window comes with this same event: placed now if it is there, else a moment later.
-			local function Place()
-				HookGameWindow()
-				Reopen()
-				PlaceGameWindow()
-				if reopen then reopen:SetShown(atMailbox and mode == "game" and LinkWanted()) end
-			end
-			Place()
-			C_Timer.After(0, function() if atMailbox then Place() end end)
-			if mode == "wanderer" then
+			-- The game's window comes with this same event: placed now if it is there, else a moment later (the swap).
+			swap:Start()
+			HookVisitEnd()
+			C_Timer.After(0, function() if atMailbox then HookVisitEnd() end end)
+			if swap:Wanderer() then
 				current = "inbox"
 				if ns.LetterOpened then ns.LetterOpened() end
 				if not window then Create() end
@@ -382,8 +354,8 @@ end
 function ns.WindowSettingChanged()
 	if not atMailbox then return end
 	if ns.WindowWanted() then
-		if mode ~= "wanderer" then ns.UseWanderer() end
-	elseif mode == "wanderer" then
-		ns.UseGame()
+		if swap.game or not (window and window:IsShown()) then swap:UseWanderer(false) end
+	elseif not swap.game then
+		swap:GameOnce()
 	end
 end
