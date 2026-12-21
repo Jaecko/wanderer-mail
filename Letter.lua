@@ -95,9 +95,10 @@ local function AskPay(letter, slot)
 	if letter.cod > (Clean(Safe(GetMoney)) or 0) then return Note(L.COD_SHORT:format(U.Coins(letter.cod)), "bad") end
 	local first = slot or (letter.items[1] and letter.items[1].slot)
 	if not first then return end
-	local index, sender, subject = letter.index, letter.sender, letter.subject
+	local index = letter.index
+	local sender, subject, money, cod, held = ns.LetterStamp(index)
 	Skin.Ask(L.ASK_PAY:format(U.Coins(letter.cod), sender or "?"), function()
-		if not ns.WindowInUse() or ns.Running() or not ns.SameLetter(index, sender, subject) then return end
+		if not ns.WindowInUse() or ns.Running() or not ns.SameLetter(index, sender, subject, money, cod, held) then return end
 		paying = { index = index, sender = sender, subject = subject, at = GetTime() }
 		Safe(TakeInboxItem, index, first)
 	end)
@@ -108,10 +109,11 @@ ns.AskPay = AskPay -- (tests)
 -- it still holds gold or items.
 local function Delete(letter)
 	if ns.Running() or not letter.canDelete then return end
-	local index, sender, subject = letter.index, letter.sender, letter.subject
+	local index = letter.index
+	local sender, subject, money, cod, held = ns.LetterStamp(index)
 	local function Now()
 		-- (a take started meanwhile moves the letters under the index: nothing deleted then)
-		if ns.Running() or not ns.SameLetter(index, sender, subject) or not Clean(Safe(InboxItemCanDelete, index)) then return end
+		if ns.Running() or not ns.SameLetter(index, sender, subject, money, cod, held) or not Clean(Safe(InboxItemCanDelete, index)) then return end
 		Safe(rawget(_G, "DeleteInboxItem"), index)
 		chosen = nil
 		ns.DrawSoon()
@@ -219,8 +221,9 @@ local function Square(parent)
 		Skin.Play("click")
 		if self.money then
 			-- (a stranger's gold asked first)
-			local index, sender, subject = letter.index, letter.sender, letter.subject
-			return ns.ByHand(index, function() if ns.SameLetter(index, sender, subject) then Safe(TakeInboxMoney, index) end end)
+			local index = letter.index
+			local sender, subject, money, cod, held = ns.LetterStamp(index)
+			return ns.ByHand(index, function() if ns.SameLetter(index, sender, subject, money, cod, held) then Safe(TakeInboxMoney, index) end end)
 		end
 		if not self.item then return end
 		if letter.cod > 0 then return AskPay(letter, self.item.slot) end
@@ -418,12 +421,13 @@ local function DrawPill(letter)
 	end
 end
 
-function ns.DrawLetter()
+-- known: the letter as the inbox just read it (else read again here).
+function ns.DrawLetter(known)
 	if not pane then return end
 	local width, height = pane:GetWidth() or 0, pane:GetHeight() or 0
 	local inner = math.max(60, width - PAD * 2)
 	local index = chosen and chosen.index
-	local letter = index and ns.ReadLetter(index)
+	local letter = index and (known and known.index == index and known or ns.ReadLetter(index))
 	pane.letter = letter
 	local reading = letter ~= nil
 	for _, piece in ipairs({ pane.avatar, pane.sender, pane.meta, pane.subject, pane.rule, pane.scroll, pane.bar, pane.take, pane.note }) do

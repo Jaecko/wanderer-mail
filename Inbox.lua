@@ -634,5 +634,5 @@ function ns.DrawInbox()
 	end
 	DrawList()
 	DrawFoot()
-	if ns.DrawLetter then ns.DrawLetter() end
+	if ns.DrawLetter then ns.DrawLetter(letters[ns.ChosenIndex() or 0]) end
 end

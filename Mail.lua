@@ -237,9 +237,18 @@ local returnsReminded = false -- the reminder of a letter going back: once a ses
 local Letters, ShowProgress, Summarize, Said -- (below)
 
 -- This letter still the one it was (its sender and subject at that place): the indexes move as letters go.
-local function SameLetter(index, sender, subject)
-	local _, _, nowSender, nowSubject = Safe(GetInboxHeaderInfo, index)
-	return Clean(nowSender) == sender and Clean(nowSubject) == subject
+-- Who sent it, its subject, its gold, its amount to pay and its attachments, as the game gives them now.
+function ns.LetterStamp(index)
+	local _, _, sender, subject, money, cod, _, held = Safe(GetInboxHeaderInfo, index)
+	held = Clean(held)
+	return Clean(sender), Clean(subject), Clean(money) or 0, Clean(cod) or 0, tonumber(held) or (held and 1 or 0)
+end
+
+-- When money (and what ns.LetterStamp gives after it) is passed, twin letters (same sender and subject) are told apart.
+local function SameLetter(index, sender, subject, money, cod, held)
+	local nowSender, nowSubject, nowMoney, nowCod, nowHeld = ns.LetterStamp(index)
+	if nowSender ~= sender or nowSubject ~= subject then return false end
+	return money == nil or (nowMoney == money and nowCod == cod and nowHeld == held)
 end
 
 -- The item an auction house's letter speaks of, read in its subject ("Auction successful: Linen Cloth"), else nil.
@@ -1548,6 +1557,7 @@ function ns.Init()
 		end
 		if event == "MAIL_SHOW" then
 			AtMailbox(true)
+			chipsAt = nil -- (the recipients looked at again for this visit)
 			-- (the guild's roster and the friends asked for: the game gives none until something asks, and they are known names)
 			if On() then
 				listsAskedAt = nil

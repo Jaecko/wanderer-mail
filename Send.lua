@@ -177,7 +177,13 @@ local function Give(name, subject, body, copper)
 	if copper > 0 and cod then
 		Safe(setCod, copper)
 	elseif copper > 0 then
-		if Clean(Safe(setMoney, copper)) == false then return Say(L.SEND_NO_GOLD, "bad") end
+		-- (SetSendMailMoney answers nothing: what the game kept is read back)
+		Safe(setMoney, copper)
+		local kept = Clean(Safe(rawget(_G, "GetSendMailMoney")))
+		if type(kept) == "number" and kept ~= copper then
+			Safe(setMoney, 0)
+			return Say(L.SEND_NO_GOLD, "bad")
+		end
 	end
 	sending = { name = name, at = GetTime() }
 	lastError = nil
