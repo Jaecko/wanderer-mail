@@ -1,10 +1,12 @@
 local _, ns = ...
 local L = ns.L
 
--- Wanderer's mailbox, the letters received: on the left, every letter in one list (no pages), grouped (the
--- auction house's, the players', the others: the game's own), each group with its count and its own "Take all";
--- on the right, the letter chosen, read in place (Letter.lua); at the foot, the shortcuts said, "Take the gold"
--- and "Take all" (how far while they take, what was taken after), and going on past the 50 letters shown.
+-- Wanderer's mailbox, the letters received. Under the heading, four tiles say what waits (the gold, the items, what
+-- is to pay on delivery, what is about to be lost): each one a filter of the list. On the left, quick filters, then
+-- every letter in one list (no pages), grouped (the auction house's, the players', the others: the game's own),
+-- each group with a quiet "Take"; on the right, the letter chosen, read in place (Letter.lua); at the foot, the
+-- shortcuts said, "Only the gold" and the one "Take all" (how far while they take, what was taken after), and
+-- going on past the 50 letters shown.
 
 local W = Wanderer
 local U = W and W.Util
@@ -14,17 +16,20 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 local MAX_ATTACHMENTS = ATTACHMENTS_MAX_RECEIVE or 16
 local LIST_SHARE = 0.46 -- of the page's width, for the list
 local GAP = 20 -- between the list and the letter
-local FOOT = 44 -- the foot's height
-local RIGHT_WIDTH = 168 -- a letter's right column: what it holds, its days
+local FOOT = 52 -- the foot's height
+local TILE_GAP = 10
 local ROWS_MADE = 30
+local AVATAR = 34 -- a row's round picture
 
 local page, list
+local filter -- the letters shown: nil (all), "auction", "players", "gold", "cod", "items" or "soon"
 
 -- What the inbox holds ---------------------------------------------------------------------------------------
 
 local COD_ICON = "Interface\\Icons\\INV_Misc_Note_02"
 local COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 local LETTER_ICON = "Interface\\Icons\\INV_Letter_15"
+local AUCTION_ICON = "Interface\\Icons\\INV_Hammer_20"
 
 -- One letter as the window reads it (its words, what it holds, what it is), without opening it.
 function ns.ReadLetter(index)
@@ -49,6 +54,8 @@ function ns.ReadLetter(index)
 	letter.kind = ns.LetterKind(index)
 	letter.group = ns.LetterGroup(index, letter.kind)
 	letter.canDelete = Clean(Safe(InboxItemCanDelete, index)) and true or false
+	-- (who a player is to you: your character, a friend, of your guild...; his class when a list gives it)
+	if letter.group == "players" and ns.SenderInfo then letter.how, letter.class = ns.SenderInfo(letter.sender) end
 	-- (gold from a name you do not know: left by a take of many, marked in the list; not while your lists are still to come)
 	letter.stranger = ns.StrangerOf(index, letter.kind)
 	if letter.stranger == "waiting" then letter.stranger = nil end
@@ -67,11 +74,16 @@ function ns.ReadLetter(index)
 	letter.title = letter.sender or (UNKNOWN or "?")
 	local words = ({ sold = L.ROW_SOLD, won = L.ROW_WON, back = L.ROW_BACK, outbid = L.ROW_OUTBID, pending = L.ROW_PENDING })[letter.kind]
 	if words then
-		local _, item, _, _, _, _, _, _, _, _, count = Safe(rawget(_G, "GetInboxInvoiceInfo"), index)
-		item, count = Clean(item), tonumber(Clean(count))
+		local _, item, who, _, _, _, _, _, _, _, count = Safe(rawget(_G, "GetInboxInvoiceInfo"), index)
+		item, count, who = Clean(item), tonumber(Clean(count)), Clean(who)
 		item = item or ns.SubjectItem(letter.subject) or (first and first.name)
 		if item and count and count > 1 then item = item .. " x" .. count end
 		if item then letter.title = words:format(item) end
+		-- (the other side of the sale, said under it)
+		if type(who) == "string" and who ~= "" then
+			if letter.kind == "won" then letter.counterpart = L.ROW_SELLER:format(who)
+			elseif letter.kind == "sold" or letter.kind == "pending" then letter.counterpart = L.ROW_BUYER:format(who) end
+		end
 	end
 	return letter
 end
@@ -83,20 +95,103 @@ function ns.InboxLetters()
 	return letters
 end
 
--- What the inbox holds, for the heading: gold, items, the amounts to pay on delivery, the next letter with
--- something inside about to leave ({ days, fate, who }, within a few days).
-function ns.Holdings()
-	local held = { gold = 0, items = 0, cod = 0 }
-	for _, letter in ipairs(ns.InboxLetters()) do
+-- A letter holds something (gold or items).
+local function Holds(letter) return letter.money > 0 or letter.items[1] ~= nil end
+
+-- Letters about to leave with something inside.
+local function Soon(letter) return Holds(letter) and letter.days ~= nil and letter.days <= ns.SOON_DAYS end
+
+-- What the inbox holds, for the tiles: gold, items, the amounts to pay on delivery (and in how many letters), the
+-- letters with something inside about to leave, the next of them ({ days, fate, who }).
+function ns.Holdings(letters)
+	local held = { gold = 0, items = 0, cod = 0, goldLetters = 0, codLetters = 0, soon = 0 }
+	for _, letter in ipairs(letters or ns.InboxLetters()) do
 		held.gold = held.gold + letter.money
 		held.items = held.items + #letter.items
 		held.cod = held.cod + letter.cod
-		local holds = letter.money > 0 or letter.items[1] ~= nil
-		if holds and letter.days and letter.days <= ns.SOON_DAYS and (not held.leaving or letter.days < held.leaving.days) then
-			held.leaving = { days = letter.days, fate = (ns.LetterFate(letter.index)), who = letter.title }
+		if letter.money > 0 then held.goldLetters = held.goldLetters + 1 end
+		if letter.cod > 0 then held.codLetters = held.codLetters + 1 end
+		if Soon(letter) then
+			held.soon = held.soon + 1
+			if not held.leaving or letter.days < held.leaving.days then
+				held.leaving = { days = letter.days, fate = (ns.LetterFate(letter.index)), who = letter.title }
+			end
 		end
 	end
 	return held
+end
+
+-- What a take brings (gold, items), as Mail.lua's take picks the letters: never one to pay on delivery nor a game
+-- master's, a stranger's gold left in its letter. group: only the letters of that group.
+local function Takes(letters, group)
+	local gold, items = 0, 0
+	for _, letter in ipairs(letters) do
+		if letter.cod == 0 and not letter.gm and (not group or letter.group == group) then
+			if not letter.stranger then gold = gold + letter.money end
+			items = items + #letter.items
+		end
+	end
+	return gold, items
+end
+
+-- "3 gold 95 silver, 15 items" (what is there).
+local function Worth(gold, items)
+	local parts = {}
+	if gold > 0 then parts[#parts + 1] = U.Coins(gold) end
+	if items > 0 then parts[#parts + 1] = U.Plural(items, L.MSG_ITEM_ONE, L.MSG_ITEMS) end
+	return table.concat(parts, ", ")
+end
+
+-- What a player is to you, in words ("guild", "friend", "your character"); nil: no word.
+function ns.RelationOf(letter)
+	local how = letter.how
+	if how == "mine" then return L.REL_MINE end
+	if how == "guild" then return L.REL_GUILD end
+	if how == "friend" then return L.REL_FRIEND end
+	if how == "group" then return L.REL_GROUP end
+	return nil
+end
+
+-- A round picture: the auction house's hammer, the post's paper, or a player's initial in his class's colour.
+-- av:Set(letter).
+function ns.Avatar(parent, size)
+	local av = CreateFrame("Frame", nil, parent)
+	av:SetSize(size, size)
+	av.ground = av:CreateTexture(nil, "BACKGROUND")
+	av.ground:SetAllPoints()
+	-- (cut round when the game can; else a square)
+	Skin.RoundMask(av, av.ground)
+	av.icon = av:CreateTexture(nil, "ARTWORK")
+	av.icon:SetSize(math.floor(size * 0.55), math.floor(size * 0.55))
+	av.icon:SetPoint("CENTER")
+	av.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	av.initial = Skin.Text(av, size >= 40 and "GameFontNormalLarge" or "GameTooltipHeaderText", "text")
+	av.initial:SetPoint("CENTER")
+	function av:Set(letter)
+		local group = letter and letter.group
+		self.icon:SetShown(group ~= "players")
+		self.initial:SetShown(group == "players")
+		if group == "auction" then
+			self.ground:SetColorTexture(Skin.RGB("gold", 0.22))
+			self.icon:SetTexture(AUCTION_ICON)
+		elseif group == "players" then
+			local name = letter.sender or "?"
+			local first = name:match("^[%z\1-\127\194-\244][\128-\191]*") or "?"
+			self.initial:SetText(U.Upper(first))
+			if letter.class and U.ClassColor(letter.class) then
+				local r, g, b = U.ClassRGB(letter.class)
+				self.ground:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
+				self.initial:SetTextColor(r, g, b)
+			else
+				self.ground:SetColorTexture(1, 1, 1, 0.09)
+				self.initial:SetTextColor(Skin.RGB("soft"))
+			end
+		else
+			self.ground:SetColorTexture(1, 1, 1, 0.09)
+			self.icon:SetTexture(LETTER_ICON)
+		end
+	end
+	return av
 end
 
 -- The groups, in order: their title and the take that empties them.
@@ -106,19 +201,34 @@ local GROUPS = {
 	{ key = "others", mode = "others", title = function() return L.GROUP_OTHERS end },
 }
 
--- The list's lines: each group's heading, then its letters (the game's order: the newest first).
-local function Entries()
+-- The quick filters, and what a tile filters by (a letter passes or not).
+local FILTERS = {
+	auction = function(letter) return letter.group == "auction" end,
+	players = function(letter) return letter.group == "players" end,
+	gold = function(letter) return letter.money > 0 end,
+	cod = function(letter) return letter.cod > 0 end,
+	items = function(letter) return letter.items[1] ~= nil end,
+	soon = Soon,
+}
+local PILLS = { "all", "auction", "players", "gold", "cod" }
+
+-- The list's lines: each group's heading, then its letters (the game's order: the newest first), those passing the
+-- filter chosen.
+local function Entries(letters)
 	local byGroup = { auction = {}, players = {}, others = {} }
-	for _, letter in ipairs(ns.InboxLetters()) do
-		local group = byGroup[letter.group] or byGroup.players
-		group[#group + 1] = letter
+	local pass = filter and FILTERS[filter]
+	for _, letter in ipairs(letters or ns.InboxLetters()) do
+		if not pass or pass(letter) then
+			local group = byGroup[letter.group] or byGroup.players
+			group[#group + 1] = letter
+		end
 	end
 	local entries = {}
 	for _, group in ipairs(GROUPS) do
-		local letters = byGroup[group.key]
-		if letters[1] then
-			entries[#entries + 1] = { header = group.title() .. "  " .. #letters, group = group.key, mode = group.mode }
-			for _, letter in ipairs(letters) do
+		local found = byGroup[group.key]
+		if found[1] then
+			entries[#entries + 1] = { header = group.title() .. "  \194\183  " .. #found, group = group.key, mode = group.mode }
+			for _, letter in ipairs(found) do
 				local c = Skin.COLORS[letter.read and "soft" or "text"]
 				entries[#entries + 1] = { name = letter.title, icon = letter.icon, quality = letter.quality, color = c, letter = letter }
 			end
@@ -147,19 +257,7 @@ local function LetterTip(letter)
 	return lines
 end
 
--- What a letter holds, in its row's right column (to pay on delivery in the losing colour).
-local function Holds(letter)
-	if letter.cod > 0 then return Skin.Colorize(L.ROW_COD:format(U.Coins(letter.cod)), "bad") end
-	local count = #letter.items
-	local parts = {}
-	if letter.money > 0 then parts[#parts + 1] = U.Coins(letter.money) end
-	if count > 0 then parts[#parts + 1] = U.Plural(count, L.MSG_ITEM_ONE, L.MSG_ITEMS) end
-	return table.concat(parts, U.SEPARATOR)
-end
-
 -- The list ------------------------------------------------------------------------------------------------------
-
-local TAKE_WORDS = { all = L.MAIL_TAKE_ALL, gold = L.MAIL_TAKE_GOLD }
 
 -- A take's button: "Stop 12 / 40" while it takes, its words otherwise; waiting while another one takes.
 local function ShowTake(button, mode, words)
@@ -173,28 +271,24 @@ local function ShowTake(button, mode, words)
 	button:SetEnabled(not running or running == mode)
 end
 
--- A row's own pieces beside the table's: the unread mark, the subject under the name, the right column, a
--- group's "Take all".
+-- A row's own pieces beside the table's: the round picture, the unread mark, the subject under the name, the chips
+-- of what it holds, its days, a group's "Take".
 local function Dress(row)
 	if row.subject then return end
+	row.avatar = ns.Avatar(row, AVATAR)
+	row.avatar:SetPoint("LEFT", row, "LEFT", 8, 0)
 	row.dot = Skin.Glyph(row, "dot", 10, "OVERLAY")
 	row.dot:SetVertexColor(Skin.RGB("gold"))
-	row.dot:SetPoint("TOPLEFT", row, "TOPLEFT", 2, -2)
+	row.dot:SetPoint("TOPLEFT", row.avatar, "TOPLEFT", -4, 4)
 	row.subject = Skin.Text(row, "GameTooltipTextSmall", "muted")
 	row.subject:SetJustifyH("LEFT")
 	if row.subject.SetWordWrap then row.subject:SetWordWrap(false) end
 	row.stranger = Skin.Chip(row)
-	row.holds = Skin.Text(row, "GameTooltipTextSmall", "soft")
-	row.holds:SetJustifyH("RIGHT")
-	row.holds:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -4)
-	row.holds:SetWidth(RIGHT_WIDTH)
+	row.chipGold, row.chipItems, row.chipCod = Skin.Chip(row), Skin.Chip(row), Skin.Chip(row)
+	row.soon = Skin.Chip(row)
 	row.when = Skin.Text(row, "GameTooltipTextSmall", "muted")
 	row.when:SetJustifyH("RIGHT")
-	row.when:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 4)
-	row.when:SetWidth(RIGHT_WIDTH)
-	for _, text in ipairs({ row.holds, row.when }) do
-		if text.SetWordWrap then text:SetWordWrap(false) end
-	end
+	if row.when.SetWordWrap then row.when:SetWordWrap(false) end
 	row.take = Skin.SmallButton(row, "", function(self)
 		if self.mode then ns.StartTaking(self.mode) end
 	end, function(self)
@@ -210,48 +304,77 @@ local function Dress(row)
 	end)
 end
 
+local letters = {} -- the letters read at the last draw (the rows' headings read their takes from them)
+
 local function DrawRow(row, entry)
 	Dress(row)
 	local letter = entry and entry.letter
+	row.avatar:SetShown(letter ~= nil)
 	row.dot:SetShown(letter ~= nil and not letter.read)
 	row.subject:SetShown(letter ~= nil)
-	if not letter then row.stranger:Set(nil) end
-	row.holds:SetShown(letter ~= nil)
 	row.when:SetShown(letter ~= nil)
-	-- A group's heading: its own "Take all", while something there can be taken (or while it takes).
+	if not letter then
+		row.stranger:Set(nil)
+		for _, chip in ipairs({ row.chipGold, row.chipItems, row.chipCod, row.soon }) do chip:Set(nil) end
+	end
+	-- A group's heading: its own "Take", while something there can be taken (or while it takes): not under a filter
+	-- that shows other letters than its own.
 	local mode = entry and entry.header and entry.mode
 	row.take.mode = mode or nil
 	local running = ns.Running()
-	local takes = mode and (running == mode or ns.Pieces(mode) > 0)
+	local takes = mode and (filter == nil or filter == entry.group) and (running == mode or ns.Pieces(mode) > 0)
 	row.take:SetShown(takes and true or false)
-	if takes then ShowTake(row.take, mode, L.TAKE_GROUP) end
+	if takes then
+		local gold, items = Takes(letters, entry.group)
+		local worth = Worth(gold, items)
+		ShowTake(row.take, mode, worth ~= "" and L.TAKE_OF:format(worth) or L.TAKE_GROUP)
+	end
 	if not letter then return end
-	-- (the name over the subject; both stop before the right column)
+	row.avatar:Set(letter)
+	-- What it holds, from the right: items, gold, what is to pay (the red one).
+	row.chipCod:Set(letter.cod > 0 and L.ROW_COD:format(U.Coins(letter.cod)) or nil, "red")
+	row.chipGold:Set(letter.money > 0 and U.Coins(letter.money) or nil, "gold")
+	local count = #letter.items
+	row.chipItems:Set(count > 0 and U.Plural(count, L.MSG_ITEM_ONE, L.MSG_ITEMS) or nil, "grey")
+	local previous
+	for _, chip in ipairs({ row.chipItems, row.chipGold, row.chipCod }) do
+		chip:ClearAllPoints()
+		if chip:IsShown() then
+			if previous then chip:SetPoint("RIGHT", previous, "LEFT", -4, 0) else chip:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -7) end
+			previous = chip
+		end
+	end
+	-- Its days: quiet, in the warning colour (a chip) when the letter leaves soon.
+	local soon = letter.days ~= nil and letter.days <= ns.SOON_DAYS
+	local days = letter.days and U.Ago(math.floor(letter.days * 86400)) or ""
+	row.when:SetText(soon and "" or Skin.Colorize(days, "muted"))
+	row.when:ClearAllPoints()
+	row.when:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 8)
+	row.soon:ClearAllPoints()
+	row.soon:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 5)
+	row.soon:Set(soon and days or nil, "gold")
+	if soon then
+		row.soon.text:SetTextColor(Skin.RGB("warn"))
+		row.soon.ground:SetColorTexture(Skin.RGB("warn", 0.14))
+	end
+	-- (the name over the subject; the name stops before its chips, the subject before its days)
+	local relation = ns.RelationOf(letter)
+	row.name:SetText(letter.title .. (relation and (U.SEPARATOR .. Skin.Colorize(relation, "muted")) or ""))
 	row.name:ClearAllPoints()
-	row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, 1)
-	row.name:SetPoint("RIGHT", row, "RIGHT", -(RIGHT_WIDTH + 16), 0)
-	-- (the "Unknown" chip first on the subject's line)
+	row.name:SetPoint("TOPLEFT", row.avatar, "TOPRIGHT", 10, 2)
+	if previous then row.name:SetPoint("TOPRIGHT", previous, "TOPLEFT", -8, 2) else row.name:SetPoint("TOPRIGHT", row, "TOPRIGHT", -8, -8) end
 	row.stranger:ClearAllPoints()
-	row.stranger:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -2)
+	row.stranger:SetPoint("BOTTOMLEFT", row.avatar, "BOTTOMRIGHT", 10, -2)
 	row.stranger:Set(letter.stranger and L.CHIP_STRANGER or nil, "gold")
 	row.subject:ClearAllPoints()
 	if letter.stranger then
 		row.subject:SetPoint("BOTTOMLEFT", row.stranger, "BOTTOMRIGHT", 6, 2)
 	else
-		row.subject:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, -1)
+		row.subject:SetPoint("BOTTOMLEFT", row.avatar, "BOTTOMRIGHT", 10, -1)
 	end
-	row.subject:SetPoint("RIGHT", row, "RIGHT", -(RIGHT_WIDTH + 16), 0)
-	-- (the auction house's: who sent it under what happened; else the subject)
-	local under = letter.group == "auction" and (letter.sender or letter.subject) or letter.subject
-	row.subject:SetText(under or "")
-	row.holds:SetText(Holds(letter))
-	if letter.days then
-		local words = ns.LetterFate(letter.index, true) or ""
-		local soon = letter.days <= ns.SOON_DAYS
-		row.when:SetText(Skin.Colorize(words, soon and "warn" or "muted"))
-	else
-		row.when:SetText("")
-	end
+	row.subject:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -(soon and row.soon:GetWidth() or 40) - 18, 8)
+	-- (the auction house's: who bought or sold under what happened; else the subject)
+	row.subject:SetText((letter.group == "auction" and (letter.counterpart or letter.sender or letter.subject)) or letter.subject or "")
 end
 
 local entries = {}
@@ -266,6 +389,7 @@ local function DrawList()
 	end
 	-- (the box not read yet this visit: the loading screen, never "empty" before the game has answered)
 	local waiting = entries[1] == nil and ns.inboxRead == false
+	list.empty:SetText(filter and L.FILTER_EMPTY or L.INBOX_EMPTY)
 	list.empty:SetShown(entries[1] == nil and not waiting)
 	if waiting then list.loading:Start(L.LOADING_INBOX) else list.loading:Stop() end
 end
@@ -285,12 +409,77 @@ local function Clicked(entry)
 	ns.ChooseLetter(letter.index)
 end
 
+-- The tiles and the quick filters ----------------------------------------------------------------------------------
+
+local TILES = { "gold", "items", "cod", "soon" }
+
+-- A filter chosen; chosen again: all the letters.
+local function SetFilter(key)
+	filter = (key ~= nil and filter ~= key) and key or nil
+	if list then list.offset = 0 end
+	ns.DrawInbox()
+end
+function ns.InboxFilter() return filter end -- (tests)
+function ns.InboxTiles() return page and page.tiles end -- (tests)
+function ns.SetInboxFilter(key) -- (tests)
+	filter = key
+	if list then list.offset = 0 end
+	ns.DrawInbox()
+end
+
+local function DrawTiles(held, free, waiting)
+	local tiles = page.tiles
+	local function Value(text, role) return waiting and "\226\128\166" or text, waiting and "muted" or role end
+	local value, role = Value(U.Coins(held.gold), held.gold > 0 and "gold" or "muted")
+	tiles.gold:Set(L.TILE_GOLD, value, not waiting and (held.goldLetters > 0 and U.Plural(held.goldLetters, L.TILE_IN_ONE, L.TILE_IN_MANY) or L.TILE_NONE) or "", role)
+	value, role = Value(tostring(held.items), held.items > 0 and "text" or "muted")
+	local line = free and L.TILE_FREE:format(free) or ""
+	if free and free < held.items then line = Skin.Colorize(line, "warn") end
+	tiles.items:Set(L.TILE_ITEMS, value, not waiting and line or "", role)
+	value, role = Value(U.Coins(held.cod), held.cod > 0 and "bad" or "muted")
+	tiles.cod:Set(L.TILE_COD, value, not waiting and (held.codLetters > 0 and U.Plural(held.codLetters, L.TILE_COD_ONE, L.TILE_COD_MANY) or L.TILE_COD_NONE) or "", role)
+	value, role = Value(tostring(held.soon), held.soon > 0 and "warn" or "muted")
+	tiles.soon:Set(L.TILE_SOON, value, not waiting and L.TILE_SOON_LINE:format(ns.SOON_DAYS) or "", role)
+	for _, key in ipairs(TILES) do tiles[key]:SetChosen(filter == key) end
+	tiles.gold.tileTitle, tiles.items.tileTitle, tiles.cod.tileTitle, tiles.soon.tileTitle = L.TILE_GOLD, L.TILE_ITEMS, L.TILE_COD, L.TILE_SOON
+	tiles.soon.leaving = held.leaving
+	-- (as tall as the tallest: its words may wrap at a narrow width)
+	local need = 0
+	for _, key in ipairs(TILES) do need = math.max(need, tiles[key]:Need()) end
+	return math.ceil(need)
+end
+
+-- A pill's look: chosen in gold, else quiet.
+local function PillChosen(button, on)
+	button.ground:SetColorTexture(Skin.RGB("gold", on and 0.2 or 0.04))
+	button.caption:SetTextColor(Skin.RGB(on and "gold" or "label"))
+end
+
+local function DrawPills(counts)
+	for _, pill in ipairs(page.pills) do
+		local count = counts[pill.key]
+		pill.button:SetText(pill.label() .. " " .. count)
+		-- (as wide as its words and a little air: a pill, not a button)
+		pill.button:SetWidth(math.ceil(U.Measure(pill.button.caption, "GetStringWidth", 40)) + 22)
+		PillChosen(pill.button, (filter or "all") == pill.key)
+	end
+end
+
+-- The pills side by side, a second line when they do not fit: the height they take.
+local function PlacePills()
+	local buttons = {}
+	for index, pill in ipairs(page.pills) do buttons[index] = pill.button end
+	return Skin.Flow(page, buttons, 0, (page.tileHeight or 64) + TILE_GAP, page.listWidth or 300, 6, 6)
+end
+
 -- The foot ------------------------------------------------------------------------------------------------------
 
 local function DrawFoot()
 	local foot = page.foot
-	ShowTake(foot.all, "all", TAKE_WORDS.all)
-	ShowTake(foot.gold, "gold", TAKE_WORDS.gold)
+	local gold, items = Takes(letters)
+	local worth = Worth(gold, items)
+	ShowTake(foot.all, "all", worth ~= "" and L.TAKE_ALL_OF:format(worth) or L.MAIL_TAKE_ALL)
+	ShowTake(foot.gold, "gold", L.GOLD_ONLY)
 	local offer = ns.GoOnOffered()
 	foot.goOn:SetShown(offer)
 	-- (the words on the left, up to the buttons shown)
@@ -325,12 +514,40 @@ end
 
 function ns.BuildInbox(frame)
 	page = frame
+	-- The tiles: what waits, each one a filter.
+	page.tiles = {}
+	for _, key in ipairs(TILES) do
+		local tile = Skin.StatBox(page, function() SetFilter(key) end)
+		local tip = ({ gold = L.CHIP_GOLD_TIP, items = L.CHIP_ITEMS_TIP, cod = L.CHIP_COD_TIP })[key]
+		Skin.Tooltip(tile.button, function()
+			local lines = { tile.tileTitle or "" }
+			if tip then
+				lines[#lines + 1] = { tip, Skin.RGB("text") }
+			elseif tile.leaving then
+				lines[#lines + 1] = { L.CHIP_LEAVING_TIP:format(tile.leaving.who or "?"), Skin.RGB("text") }
+			end
+			lines[#lines + 1] = { L.TILE_HINT, Skin.RGB("muted") }
+			return lines
+		end, "ANCHOR_BOTTOM")
+		tile.button.padTip = true
+		page.tiles[key] = tile
+	end
+	-- The quick filters, in pills (a button each: a controller reaches them).
+	page.pills = {}
+	for _, key in ipairs(PILLS) do
+		local pill = { key = key }
+		pill.label = ({ all = function() return L.FILTER_ALL end, auction = function() return L.GROUP_AUCTION end,
+			players = function() return L.GROUP_PLAYERS end, gold = function() return L.FILTER_GOLD end,
+			cod = function() return L.FILTER_COD end })[key]
+		pill.button = Skin.SmallButton(page, "", function() if key == "all" then SetFilter(nil) else SetFilter(key) end end, nil, 22)
+		page.pills[#page.pills + 1] = pill
+	end
 	list = Skin.Table(page, {
-		width = 420, rows = ROWS_MADE, rowHeight = Skin.ROW.normal, titles = false, columns = {},
+		width = 420, rows = ROWS_MADE, rowHeight = math.floor(Skin.ROW.rich * 0.86 + 0.5), titles = false, icon = false, columns = {},
 		onClick = function(entry) Clicked(entry) end,
 		onDraw = DrawList,
 	})
-	list:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+	list:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -100)
 	list.empty:SetText(L.INBOX_EMPTY)
 	list.loading = Skin.Loading(list)
 	list.loading:SetPoint("TOP", list, "TOP", 0, -50)
@@ -338,7 +555,7 @@ function ns.BuildInbox(frame)
 	-- The letter read, on the right.
 	page.letter = CreateFrame("Frame", nil, page)
 	ns.BuildLetter(page.letter)
-	-- The foot: the shortcuts said, the gold alone, everything.
+	-- The foot: the shortcuts said, the gold alone, everything (the only "Take all" of the view).
 	local foot = CreateFrame("Frame", nil, page)
 	foot:SetPoint("BOTTOMLEFT", page, "BOTTOMLEFT", 0, 0)
 	foot:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
@@ -348,10 +565,11 @@ function ns.BuildInbox(frame)
 	rule:SetPoint("TOPLEFT")
 	rule:SetPoint("TOPRIGHT")
 	foot.all = Skin.Button(foot, L.MAIL_TAKE_ALL, function() ns.StartTaking("all") end, "main", 130)
+	foot.all:SetHeight(40)
 	foot.all:SetPoint("BOTTOMRIGHT", foot, "BOTTOMRIGHT", 0, 4)
 	Skin.Tooltip(foot.all, L.MAIL_TAKE_ALL_DESC, "ANCHOR_TOP")
-	foot.gold = Skin.Button(foot, L.MAIL_TAKE_GOLD, function() ns.StartTaking("gold") end, nil, 120)
-	foot.gold:SetHeight(36)
+	foot.gold = Skin.Button(foot, L.GOLD_ONLY, function() ns.StartTaking("gold") end, nil, 120)
+	foot.gold:SetHeight(40)
 	foot.gold:SetPoint("RIGHT", foot.all, "LEFT", -8, 0)
 	Skin.Tooltip(foot.gold, L.MAIL_TAKE_GOLD_DESC, "ANCHOR_TOP")
 	foot.goOn = Skin.Button(foot, L.GO_ON, function() ns.GoOn() end, "main")
@@ -362,19 +580,35 @@ function ns.BuildInbox(frame)
 	foot.bar:Hide()
 	foot.hint = Skin.Text(foot, "GameTooltipTextSmall", "muted")
 	foot.hint:SetJustifyH("LEFT")
-	-- Its size: the list as tall as the page above the foot, the letter beside it.
+	-- Its size: the tiles across the top, the list (under its pills) as tall as what is left above the foot, the
+	-- letter beside it.
 	function page:Fit()
 		local window = ns.Window()
 		local margin = window.margin or 20
 		local width = (window:GetWidth() or 0) - margin * 2
-		local height = (window:GetHeight() or 0) - margin * 2 - 112
+		local height = (window:GetHeight() or 0) - margin * 2 - (window.ruleOffset or 76) - 12
+		local tileHeight = page.tileHeight or 64
+		local tileWidth = math.floor((width - 3 * TILE_GAP) / 4)
+		for position, key in ipairs(TILES) do
+			local tile = page.tiles[key]
+			tile:SetSize(tileWidth, tileHeight)
+			tile:ClearAllPoints()
+			tile:SetPoint("TOPLEFT", page, "TOPLEFT", (position - 1) * (tileWidth + TILE_GAP), 0)
+		end
+		local top = tileHeight + TILE_GAP
+		local body = height - top - FOOT - 8
 		local listWidth = math.floor(width * LIST_SHARE)
+		page.listWidth = listWidth
+		local pills = PlacePills()
+		page.pillsHeight = pills
+		list:ClearAllPoints()
+		list:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(top + pills + 8))
 		list:SetWidth(listWidth)
 		list.empty:SetWidth(listWidth - 40)
-		list:Fit(height - FOOT - 8)
+		list:Fit(body - pills - 8)
 		page.letter:ClearAllPoints()
-		page.letter:SetPoint("TOPLEFT", page, "TOPLEFT", listWidth + GAP, 0)
-		page.letter:SetSize(width - listWidth - GAP, height - FOOT - 8)
+		page.letter:SetPoint("TOPLEFT", page, "TOPLEFT", listWidth + GAP, -top)
+		page.letter:SetSize(width - listWidth - GAP, body)
 		if page.letter.Fit then page.letter:Fit() end
 	end
 end
@@ -382,7 +616,22 @@ end
 function ns.DrawInbox()
 	if not page then return end
 	if ns.ResolveChosen then ns.ResolveChosen() end
-	entries = Entries()
+	letters = ns.InboxLetters()
+	entries = Entries(letters)
+	-- The tiles and the pills first (their words decide their heights), the page laid again when those changed.
+	local held = ns.Holdings(letters)
+	local counts = { all = #letters, auction = 0, players = 0, gold = 0, cod = 0 }
+	for _, letter in ipairs(letters) do
+		if letter.group == "auction" then counts.auction = counts.auction + 1 elseif letter.group == "players" then counts.players = counts.players + 1 end
+		if letter.money > 0 then counts.gold = counts.gold + 1 end
+		if letter.cod > 0 then counts.cod = counts.cod + 1 end
+	end
+	local tileHeight = DrawTiles(held, ns.FreeSlots(), ns.inboxRead == false and #letters == 0)
+	DrawPills(counts)
+	if tileHeight ~= page.tileHeight or PlacePills() ~= page.pillsHeight then
+		page.tileHeight = tileHeight
+		page:Fit()
+	end
 	DrawList()
 	DrawFoot()
 	if ns.DrawLetter then ns.DrawLetter() end

@@ -1138,27 +1138,43 @@ end
 
 -- Every name you know: short name -> "mine", "recent", "friend", "guild", "group" or "accepted" (read again every
 -- few seconds at most: a guild's roster is long).
-local knownNames, knownAt
+local knownNames, knownAt, knownClasses
 local function KnownNames()
 	local now = GetTime()
 	if knownNames and now - knownAt < 5 then return knownNames end
-	local known = {}
-	knownNames, knownAt = known, now
+	local known, classes = {}, {}
+	knownNames, knownAt, knownClasses = known, now, classes
 	local function Know(name, how)
 		name = Short(name)
 		known[name] = known[name] or how
 	end
 	for _, who in ipairs(W.Characters(true)) do
-		if who.name then known[Short(who.name)] = "mine" end
+		if who.name then
+			known[Short(who.name)] = "mine"
+			classes[Short(who.name)] = who.class
+		end
 	end
 	known[Short(Clean(Safe(UnitName, "player")))] = "mine"
 	for _, name in ipairs(DB().recent) do Know(name, "recent") end
 	for _, friend in ipairs(Friends()) do Know(friend.name, "friend") end
 	for _, friend in ipairs(BattleNetNames()) do Know(friend.name, "friend") end
-	for _, member in ipairs(Guild()) do Know(member.name, "guild") end
+	for _, member in ipairs(Guild()) do
+		Know(member.name, "guild")
+		if member.class and not classes[Short(member.name)] then classes[Short(member.name)] = member.class end
+	end
 	for _, member in ipairs(GroupNames()) do Know(member.name, "group") end
 	for name in pairs(DB().accepted) do Know(name, "accepted") end
 	return known
+end
+
+-- Who a sender is to you, for the letters' rows: how you know the name ("mine", "guild", "friend", "group", "recent",
+-- "accepted"; nil: a stranger) and its class (as the game's lists give it; nil when none does).
+function ns.SenderInfo(name)
+	name = Clean(name)
+	if type(name) ~= "string" or name == "" then return nil end
+	local known = KnownNames()
+	local short = Short(name)
+	return known[short], knownClasses and knownClasses[short] or nil
 end
 
 -- Your friends' and guild's lists, asked for (the game gives none until something asks): at most every few seconds.
@@ -1455,7 +1471,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 34 then return W.Print(L.NEEDS_WANDERER) end
+	if (W.API or 1) < 36 then return W.Print(L.NEEDS_WANDERER) end -- (36: the kit's loading screen and figures)
 	W.RegisterExtension({
 		key = "mail",
 		addon = ADDON,

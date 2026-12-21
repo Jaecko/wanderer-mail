@@ -1,11 +1,12 @@
 local _, ns = ...
 local L = ns.L
 
--- Wanderer's mailbox, the letter chosen, read in place: who wrote it and when it leaves, its subject, its words
--- (they scroll), the auction house's account laid out, what it holds as squares (a click takes one, Shift links
--- it, Ctrl tries it on), and what can be done with it: take it (to pay on delivery: asked first, the amount said),
--- answer it, send it back, delete it, report it (in the game's window, where its button is), keep a copy.
--- Nothing taken, paid, sent back or deleted without a click.
+-- Wanderer's mailbox, the letter chosen, read in place as a card: who wrote it (his round picture, who he is to you,
+-- when it came), when it leaves (a chip), its subject, its words (they scroll), the auction house's account (a
+-- sale: a receipt), what it holds as big tiles (a click takes one, Shift links it, Ctrl tries it on), and what can
+-- be done with it: one main action (take it; to pay on delivery: asked first, the amount said), and quietly answer
+-- it, send it back, delete it, report it (in the game's window, where its button is), keep a copy, open its item's
+-- sheet. Nothing taken, paid, sent back or deleted without a click.
 
 local W = Wanderer
 local U = W and W.Util
@@ -20,8 +21,10 @@ local ItemClick = rawget(U, "ItemClick") or function(link)
 	end
 end
 
-local SQUARE, SQUARE_GAP, PER_ROW = 36, 6, 8
-local HEAD = 78 -- the heading's height: who, when, the subject
+local PAD = 14 -- the card's inner margin
+local ICON, TILE, TILE_GAP = 40, 48, 8 -- what the letter holds: the icon, a tile's height, the gap between tiles
+local MAIN, SECOND = 40, 30 -- the main button's height, the quiet ones'
+local COIN = "Interface\\Icons\\INV_Misc_Coin_01"
 local LINES = 6 -- the auction house's account, its lines at most
 local LINE = 22 -- (a summary line and its gap)
 local DAYS_KEPT, DAYS_KEPT_COD = 30, 3 -- how long a letter stays: how long ago it came is told from it
@@ -138,18 +141,38 @@ end
 
 -- The pane --------------------------------------------------------------------------------------------------------
 
--- A square of what the letter holds: an item (or its gold), its tooltip; a click takes it.
+-- What an item is by its name alone (its link, quality, icon, what a merchant gives): only when the game knows it.
+local function ItemByName(name)
+	if not name then return nil end
+	local _, link, quality, _, _, _, _, _, _, icon, price = Safe(C_Item and C_Item.GetItemInfo or GetItemInfo, name)
+	link = Clean(link)
+	if not link then return nil end
+	return { link = link, quality = tonumber(Clean(quality)), icon = Clean(icon), price = tonumber(Clean(price)) or 0 }
+end
+
+-- A tile of what the letter holds: an item (or its gold), big, its name in its quality's colour, how many you have;
+-- its tooltip; a click takes it.
 local function Square(parent)
 	local square = CreateFrame("Button", nil, parent)
-	square:SetSize(SQUARE, SQUARE)
+	square:SetHeight(TILE)
 	square:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	square.icon = Skin.Icon(square, SQUARE)
-	square.icon:SetAllPoints()
+	square.card = Skin.Panel(square)
+	square.card:SetAllPoints()
+	square.icon = Skin.Icon(square, ICON)
+	square.icon:SetPoint("LEFT", square, "LEFT", 5, 0)
 	-- (on the icon: the kit's icon is a frame of its own, above what the square draws)
 	local game = Skin.GameWindows()
 	-- (the game look: the count in the game's number font, its square's light under the mouse, as its item buttons)
 	square.count = game and square.icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal") or Skin.Text(square.icon, "GameTooltipTextSmall", "text")
-	square.count:SetPoint("BOTTOMRIGHT", square, "BOTTOMRIGHT", -3, 3)
+	square.count:SetPoint("BOTTOMRIGHT", square.icon, "BOTTOMRIGHT", -3, 3)
+	square.name = Skin.Text(square, "GameTooltipText", "text")
+	square.name:SetPoint("TOPLEFT", square.icon, "TOPRIGHT", 10, -4)
+	square.name:SetPoint("RIGHT", square, "RIGHT", -8, 0)
+	square.name:SetJustifyH("LEFT")
+	if square.name.SetWordWrap then square.name:SetWordWrap(false) end
+	square.have = Skin.Text(square, "GameTooltipTextSmall", "muted")
+	square.have:SetPoint("BOTTOMLEFT", square.icon, "BOTTOMRIGHT", 10, 4)
+	square.have:SetJustifyH("LEFT")
 	local hover = square.icon:CreateTexture(nil, "OVERLAY")
 	hover:SetAllPoints()
 	if game then
@@ -206,9 +229,21 @@ local function Square(parent)
 	return square
 end
 
+-- The link of the item a letter is about (the sheet of Wanderer Auction opens on it): the item it holds, else the one
+-- of the auction house's account when the game knows it by name.
+local function SheetLink(letter, invoice)
+	local first = letter.items[1]
+	if first and first.link then return first.link end
+	local known = invoice and ItemByName(invoice.item)
+	return known and known.link or nil
+end
+
 function ns.BuildLetter(frame)
 	pane = frame
 	pane.squares = {}
+	-- The letter is a card.
+	pane.card = Skin.Panel(pane)
+	pane.card:SetAllPoints()
 	-- Nothing chosen: a calm line (and the way to write, when the box is empty).
 	pane.invite = Skin.Text(pane, "GameTooltipText", "muted")
 	pane.invite:SetPoint("CENTER", pane, "CENTER", 0, 20)
@@ -216,32 +251,53 @@ function ns.BuildLetter(frame)
 	pane.write = Skin.SmallButton(pane, Skin.GlyphText("pencil", "label") .. " " .. L.WRITE_ONE, function() ns.ShowTab("write") end,
 		L.WRITE_ONE_DESC, 24)
 	pane.write:SetPoint("TOP", pane.invite, "BOTTOM", 0, -14)
-	-- Who, when, what about.
-	pane.icon = Skin.Icon(pane, 40)
-	pane.icon:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, 0)
+	-- Who, when (and when it leaves, in a chip), what about.
+	pane.avatar = ns.Avatar(pane, 46)
+	pane.avatar:SetPoint("TOPLEFT", pane, "TOPLEFT", PAD, -PAD)
+	pane.pill = Skin.Chip(pane)
+	pane.pill:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -PAD, -(PAD + 2))
 	pane.sender = Skin.Text(pane, "GameTooltipHeaderText", "gold")
-	pane.sender:SetPoint("TOPLEFT", pane.icon, "TOPRIGHT", 10, -2)
-	pane.sender:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
 	pane.sender:SetJustifyH("LEFT")
+	if pane.sender.SetWordWrap then pane.sender:SetWordWrap(false) end
 	pane.meta = Skin.Text(pane, "GameTooltipTextSmall", "muted")
 	pane.meta:SetPoint("TOPLEFT", pane.sender, "BOTTOMLEFT", 0, -4)
-	pane.meta:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+	pane.meta:SetPoint("RIGHT", pane, "RIGHT", -PAD, 0)
 	pane.meta:SetJustifyH("LEFT")
-	pane.subject = Skin.Text(pane, "GameTooltipText", "text")
-	pane.subject:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -50)
-	pane.subject:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+	pane.subject = Skin.Text(pane, "GameFontHighlightLarge", "text")
+	pane.subject:SetPoint("TOPLEFT", pane, "TOPLEFT", PAD, -(PAD + 46 + 12))
 	pane.subject:SetJustifyH("LEFT")
-	if pane.subject.SetWordWrap then pane.subject:SetWordWrap(false) end
+	if pane.subject.SetMaxLines then pane.subject:SetMaxLines(2) end
 	pane.rule = Skin.Rule(pane)
-	pane.rule:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -(HEAD - 6))
-	pane.rule:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
-	-- Its words, and the auction house's account above them: they scroll.
+	-- Its words, the auction house's receipt above them, and what it holds under them: they scroll.
 	pane.scroll = CreateFrame("ScrollFrame", nil, pane)
-	pane.scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -HEAD)
 	pane.scroll:EnableMouseWheel(true)
 	pane.child = CreateFrame("Frame", nil, pane.scroll)
 	pane.child:SetSize(10, 10)
 	pane.scroll:SetScrollChild(pane.child)
+	-- (a sale's receipt: what you receive, big; the item and who bought it; the account in lines)
+	pane.receipt = Skin.Panel(pane.child)
+	pane.receipt.edges.Color(Skin.RGB("gold", 0.5))
+	pane.receipt.caps = Skin.Caps(pane.receipt, L.INV_RECEIVE)
+	pane.receipt.caps:SetPoint("TOP", pane.receipt, "TOP", 0, -12)
+	pane.receipt.amount = Skin.Text(pane.receipt, "GameFontNormalHuge", "gold")
+	pane.receipt.amount:SetPoint("TOP", pane.receipt.caps, "BOTTOM", 0, -4)
+	pane.receipt.better = Skin.Text(pane.receipt, "GameTooltipTextSmall", "good")
+	pane.receipt.better:SetPoint("TOP", pane.receipt.amount, "BOTTOM", 0, -3)
+	pane.sale = CreateFrame("Frame", nil, pane.child)
+	pane.sale.card = Skin.Panel(pane.sale)
+	pane.sale.card:SetAllPoints()
+	pane.sale.icon = Skin.Icon(pane.sale, ICON)
+	pane.sale.icon:SetPoint("LEFT", pane.sale, "LEFT", 5, 0)
+	pane.sale.count = Skin.Text(pane.sale.icon, "GameTooltipTextSmall", "text")
+	pane.sale.count:SetPoint("BOTTOMRIGHT", pane.sale.icon, "BOTTOMRIGHT", -3, 3)
+	pane.sale.name = Skin.Text(pane.sale, "GameTooltipText", "text")
+	pane.sale.name:SetPoint("TOPLEFT", pane.sale.icon, "TOPRIGHT", 10, -4)
+	pane.sale.name:SetPoint("RIGHT", pane.sale, "RIGHT", -8, 0)
+	pane.sale.name:SetJustifyH("LEFT")
+	pane.sale.who = Skin.Text(pane.sale, "GameTooltipTextSmall", "muted")
+	pane.sale.who:SetPoint("BOTTOMLEFT", pane.sale.icon, "BOTTOMRIGHT", 10, 4)
+	pane.sale.who:SetPoint("RIGHT", pane.sale, "RIGHT", -8, 0)
+	pane.sale.who:SetJustifyH("LEFT")
 	pane.lines = {}
 	local anchor
 	for index = 1, LINES do
@@ -273,11 +329,12 @@ function ns.BuildLetter(frame)
 	pane.scroll:EnableMouse(true)
 	pane.scroll.padTip = true
 	-- What it holds.
-	pane.holds = Skin.Caps(pane, L.IN_LETTER, "kicker")
-	for index = 1, 1 + (ATTACHMENTS_MAX_RECEIVE or 16) do pane.squares[index] = Square(pane) end
-	-- What can be done: take it (gold, the main one), the others quiet beside it.
+	pane.holds = Skin.Caps(pane.child, L.IN_LETTER, "kicker")
+	for index = 1, 1 + (ATTACHMENTS_MAX_RECEIVE or 16) do pane.squares[index] = Square(pane.child) end
+	-- What can be done: one main action (gold), the others quiet beside it.
 	pane.take = Skin.Button(pane, "", Primary, "main", 140)
-	pane.take:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 0)
+	pane.take:SetHeight(MAIN)
+	pane.take:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", PAD, PAD)
 	Skin.Tooltip(pane.take, function()
 		local letter = pane.letter
 		if not letter then return nil end
@@ -285,21 +342,26 @@ function ns.BuildLetter(frame)
 	end, "ANCHOR_TOP")
 	local function Act(fn) return function() if pane.letter then fn(pane.letter) end end end
 	pane.actions = {
+		{ key = "sheet", button = Skin.SmallButton(pane, L.ITEM_SHEET, Act(function(letter)
+			local link = SheetLink(letter, chosen and chosen.invoice)
+			local auction = rawget(_G, "WandererAuction")
+			if link and auction and auction.ShowItemSheet then auction.ShowItemSheet(link) end
+		end), L.ITEM_SHEET_DESC, SECOND) },
 		{ key = "reply", button = Skin.SmallButton(pane, Skin.GlyphText("pencil", "label") .. " " .. L.REPLY,
-			Act(function(letter) ns.Reply(letter.sender, letter.subject) end), L.REPLY_DESC, 26) },
+			Act(function(letter) ns.Reply(letter.sender, letter.subject) end), L.REPLY_DESC, SECOND) },
 		{ key = "back", button = Skin.SmallButton(pane, Skin.GlyphText("undo", "label") .. " " .. L.LETTER_RETURN,
-			Act(function(letter) if not ns.Running() then ns.AskReturn(letter.index) end end), L.RETURN_DESC, 26) },
-		{ key = "delete", button = Skin.SmallButton(pane, Skin.GlyphText("close", "label") .. " " .. L.DELETE, Act(Delete), L.DELETE_DESC, 26) },
+			Act(function(letter) if not ns.Running() then ns.AskReturn(letter.index) end end), L.RETURN_DESC, SECOND) },
+		{ key = "delete", button = Skin.SmallButton(pane, Skin.GlyphText("close", "label") .. " " .. L.DELETE, Act(Delete), L.DELETE_DESC, SECOND) },
 		{ key = "copy", button = Skin.SmallButton(pane, Skin.GlyphText("plus", "label") .. " " .. L.COPY,
-			Act(function(letter) Safe(rawget(_G, "TakeInboxTextItem"), letter.index) end), L.COPY_DESC, 26) },
-		{ key = "report", button = Skin.SmallButton(pane, Skin.GlyphText("bell", "label") .. " " .. L.REPORT, Act(Report), L.REPORT_DESC, 26) },
+			Act(function(letter) Safe(rawget(_G, "TakeInboxTextItem"), letter.index) end), L.COPY_DESC, SECOND) },
+		{ key = "report", button = Skin.SmallButton(pane, Skin.GlyphText("bell", "label") .. " " .. L.REPORT, Act(Report), L.REPORT_DESC, SECOND) },
 	}
 	pane.note = Skin.Text(pane, "GameTooltipTextSmall", "warn")
 	pane.note:SetJustifyH("LEFT")
 	function pane:Fit() ns.DrawLetter() end
 end
 
--- What the auction house's account says, line by line: { label, value }.
+-- What the auction house's account says, line by line: { label, value } (a sale's receipt has its own: ReceiptLines).
 local function InvoiceLines(invoice)
 	local item = invoice.item or "?"
 	if invoice.count and invoice.count > 1 then item = item .. " x" .. invoice.count end
@@ -322,50 +384,79 @@ local function InvoiceLines(invoice)
 		{ L.INV_RECEIVE, Skin.Colorize(U.Coins(get), "good") } }
 end
 
--- Who, when: how long ago it came (about: told from the days it has left), when it leaves and what becomes of it.
+-- The detail of a sale, under its receipt: the price, the deposit given back, the house's share, what is for you.
+local function ReceiptLines(invoice)
+	local get = invoice.bid + invoice.deposit - invoice.cut
+	return { { L.INV_PRICE, U.Coins(invoice.bid) }, { L.INV_DEPOSIT, "+ " .. U.Coins(invoice.deposit) },
+		{ L.INV_CUT, Skin.Colorize("- " .. U.Coins(invoice.cut), "bad") }, { L.INV_RECEIVE, Skin.Colorize(U.Coins(get), "gold") } }
+end
+
+-- Who, when: how long ago it came (about: told from the days it has left), and what it is to you.
 local function Meta(letter)
 	local parts = {}
+	local relation = ns.RelationOf and ns.RelationOf(letter)
+	if relation then parts[#parts + 1] = relation end
 	if letter.days then
 		local kept = letter.cod > 0 and DAYS_KEPT_COD or DAYS_KEPT
 		local ago = kept - letter.days
 		if ago >= 0 and letter.days <= kept then
 			parts[#parts + 1] = ago < 1 / 24 and L.ARRIVED_NOW or L.ARRIVED:format(U.Ago(math.floor(ago * 86400)))
 		end
-		local fate = ns.LetterFate(letter.index)
-		if fate then
-			local words = L.LEAVES:format(U.Ago(math.floor(letter.days * 86400)), fate)
-			parts[#parts + 1] = letter.days <= ns.SOON_DAYS and Skin.Colorize(words, "warn") or words
-		end
 	end
 	if letter.returned then parts[#parts + 1] = L.RETURNED end
 	return table.concat(parts, U.SEPARATOR)
 end
 
+-- The letter's end in a chip: back to its sender, or destroyed, in so many days (the warning colour when soon).
+local function DrawPill(letter)
+	if not letter.days then return pane.pill:Set(nil) end
+	local words = letter.canDelete and L.PILL_GONE or L.PILL_BACK
+	pane.pill:Set(words:format(U.Ago(math.floor(letter.days * 86400))), "grey")
+	if letter.days <= ns.SOON_DAYS then
+		pane.pill.text:SetTextColor(Skin.RGB("warn"))
+		pane.pill.ground:SetColorTexture(Skin.RGB("warn", 0.14))
+	end
+end
+
 function ns.DrawLetter()
 	if not pane then return end
 	local width, height = pane:GetWidth() or 0, pane:GetHeight() or 0
+	local inner = math.max(60, width - PAD * 2)
 	local index = chosen and chosen.index
 	local letter = index and ns.ReadLetter(index)
 	pane.letter = letter
 	local reading = letter ~= nil
-	for _, piece in ipairs({ pane.icon, pane.sender, pane.meta, pane.subject, pane.rule, pane.scroll, pane.bar, pane.holds, pane.take, pane.note }) do
+	for _, piece in ipairs({ pane.avatar, pane.sender, pane.meta, pane.subject, pane.rule, pane.scroll, pane.bar, pane.take, pane.note }) do
 		piece:SetShown(reading)
 	end
 	for _, action in ipairs(pane.actions) do action.button:SetShown(false) end
 	for _, square in ipairs(pane.squares) do square:Hide() end
+	pane.receipt:Hide()
+	pane.sale:Hide()
 	local empty = (ns.Letters()) == 0
 	pane.invite:SetShown(not reading)
 	pane.write:SetShown(not reading and empty)
 	if not reading then
+		pane.pill:Set(nil)
 		pane.invite:SetText(empty and L.LETTER_NONE or L.LETTER_CHOOSE)
 		pane.invite:SetWidth(math.max(100, width - 40))
 		return
 	end
 	-- Who, when, what about.
-	pane.icon:Set(letter.icon, letter.quality)
-	pane.sender:SetText(letter.title)
+	pane.avatar:Set(letter)
+	DrawPill(letter)
+	pane.sender:ClearAllPoints()
+	pane.sender:SetPoint("TOPLEFT", pane.avatar, "TOPRIGHT", 10, -2)
+	if pane.pill:IsShown() then pane.sender:SetPoint("TOPRIGHT", pane.pill, "TOPLEFT", -8, 0) else pane.sender:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -PAD, -(PAD + 2)) end
+	pane.sender:SetText(letter.sender or letter.title)
 	pane.meta:SetText(Meta(letter))
+	pane.subject:SetWidth(inner)
 	pane.subject:SetText(letter.subject)
+	local subjectHeight = letter.subject ~= "" and U.Measure(pane.subject, "GetStringHeight", 18) or 0
+	local head = PAD + 46 + 12 + subjectHeight + 10
+	pane.rule:ClearAllPoints()
+	pane.rule:SetPoint("TOPLEFT", pane, "TOPLEFT", PAD, -(head - 5))
+	pane.rule:SetPoint("RIGHT", pane, "RIGHT", -PAD, 0)
 	-- What can be done, from the bottom: the main button and the quiet ones (on a row above it when they do not fit).
 	local running = ns.Running()
 	local holds = letter.money > 0 or letter.items[1] ~= nil
@@ -377,12 +468,14 @@ function ns.DrawLetter()
 	elseif letter.money > 0 and not letter.items[1] then
 		pane.take:SetText(L.TAKE_MONEY:format(U.Coins(letter.money)))
 	else
-		pane.take:SetText(L.MAIL_TAKE_ALL)
+		pane.take:SetText(L.TAKE_THIS)
 	end
 	pane.take:Fit()
 	pane.take:SetEnabled(not running or running == "letter")
 	local me = Me()
 	local shown = {
+		sheet = rawget(_G, "WandererAuction") ~= nil and rawget(_G, "WandererAuction").ShowItemSheet ~= nil
+			and chosen.invoice ~= nil and SheetLink(letter, chosen.invoice) ~= nil,
 		reply = letter.canReply and letter.sender ~= nil and letter.sender ~= me,
 		back = ns.CanReturn(letter.index) and true or false,
 		delete = letter.canDelete,
@@ -398,55 +491,62 @@ function ns.DrawLetter()
 		end
 	end
 	local takeWidth = pane.take:IsShown() and pane.take:GetWidth() + 12 or 0
-	local raised = takeWidth + actionsWidth > width
-	local y = raised and 42 or 5
+	local raised = takeWidth + actionsWidth > inner
+	local y = raised and (PAD + MAIN + 6) or (PAD + (MAIN - SECOND) / 2)
 	local previous
 	for count = #visible, 1, -1 do
 		local button = visible[count]
 		button:ClearAllPoints()
-		if previous then button:SetPoint("RIGHT", previous, "LEFT", -6, 0) else button:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, y) end
+		if previous then button:SetPoint("RIGHT", previous, "LEFT", -6, 0) else button:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", -PAD, y) end
 		button:Show()
 		previous = button
 	end
-	local bottom = (raised and 42 + 26 or 36) + 8
+	local bottom = PAD + (raised and (MAIN + 6 + SECOND) or MAIN) + 10
 	-- A word on what was asked (not enough gold to pay): over the buttons.
 	pane.note:ClearAllPoints()
-	pane.note:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, bottom)
-	pane.note:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+	pane.note:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", PAD, bottom)
+	pane.note:SetPoint("RIGHT", pane, "RIGHT", -PAD, 0)
 	if (pane.note:GetText() or "") ~= "" then bottom = bottom + 18 end
-	-- What it holds: its gold, then its items, eight to a row.
-	local squares = {}
-	if letter.money > 0 then squares[#squares + 1] = { money = letter.money } end
-	for _, item in ipairs(letter.items) do squares[#squares + 1] = { item = item } end
-	pane.holds:SetShown(squares[1] ~= nil)
-	if squares[1] then
-		local rows = math.ceil(#squares / PER_ROW)
-		for number, what in ipairs(squares) do
-			local square = pane.squares[number]
-			square.money, square.item = what.money, what.item
-			if what.money then
-				square.icon:Set("Interface\\Icons\\INV_Misc_Coin_01")
-				square.count:SetText("")
-			else
-				square.icon:Set(what.item.icon, what.item.quality)
-				square.count:SetText(what.item.count > 1 and tostring(what.item.count) or "")
-			end
-			local column, row = (number - 1) % PER_ROW, math.floor((number - 1) / PER_ROW)
-			square:ClearAllPoints()
-			square:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", column * (SQUARE + SQUARE_GAP), bottom + (rows - 1 - row) * (SQUARE + SQUARE_GAP))
-			square:SetEnabled(not running)
-			square:Show()
-		end
-		bottom = bottom + rows * (SQUARE + SQUARE_GAP)
-		pane.holds:ClearAllPoints()
-		pane.holds:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, bottom + 2)
-		bottom = bottom + 22
+	-- The scrolling part, in what is left: the receipt or the account, the words, what the letter holds.
+	local viewHeight = math.max(40, height - head - bottom - 6)
+	local childWidth = inner
+	pane.scroll:ClearAllPoints()
+	pane.scroll:SetPoint("TOPLEFT", pane, "TOPLEFT", PAD, -head)
+	pane.scroll:SetSize(childWidth, viewHeight)
+	pane.child:SetWidth(childWidth)
+	local room = childWidth - 14
+	local top = 0
+	local invoice = chosen.invoice
+	local lines
+	if invoice and invoice.kind == "seller" then
+		-- A sale: "You receive" big, what it is better than the merchant, the item and its buyer, then the account.
+		local item = ItemByName(invoice.item)
+		local get = invoice.bid + invoice.deposit - invoice.cut
+		pane.receipt.amount:SetText(U.Coins(get))
+		local better = item and item.price > 0 and invoice.count and (get - item.price * invoice.count) or nil
+		pane.receipt.better:SetText(better and better > 0 and L.BETTER_VENDOR:format(U.Coins(better)) or "")
+		local receiptHeight = 12 + U.Measure(pane.receipt.caps, "GetStringHeight", 12) + 4 + U.Measure(pane.receipt.amount, "GetStringHeight", 28)
+			+ (better and better > 0 and (3 + U.Measure(pane.receipt.better, "GetStringHeight", 12)) or 0) + 12
+		pane.receipt:ClearAllPoints()
+		pane.receipt:SetPoint("TOPLEFT", pane.child, "TOPLEFT", 0, 0)
+		pane.receipt:SetSize(room, receiptHeight)
+		pane.receipt:Show()
+		top = receiptHeight + 8
+		pane.sale:ClearAllPoints()
+		pane.sale:SetPoint("TOPLEFT", pane.child, "TOPLEFT", 0, -top)
+		pane.sale:SetSize(room, TILE)
+		pane.sale.icon:Set(item and item.icon or "Interface\\Icons\\INV_Misc_QuestionMark", item and item.quality)
+		pane.sale.count:SetText(invoice.count and invoice.count > 1 and tostring(invoice.count) or "")
+		pane.sale.name:SetText(invoice.item or "?")
+		local r, g, b = U.QualityColor(item and item.quality or 1)
+		pane.sale.name:SetTextColor(r, g, b)
+		pane.sale.who:SetText(L.SALE_TO:format(invoice.who or L.INV_MANY))
+		pane.sale:Show()
+		top = top + TILE + 10
+		lines = ReceiptLines(invoice)
+	else
+		lines = invoice and InvoiceLines(invoice) or {}
 	end
-	-- Its words, and the auction house's account above them, in what is left.
-	local viewHeight = math.max(40, height - HEAD - bottom - 6)
-	pane.scroll:SetSize(width - 14, viewHeight)
-	pane.child:SetWidth(width - 14)
-	local lines = chosen.invoice and InvoiceLines(chosen.invoice) or {}
 	for number, line in ipairs(pane.lines) do
 		local words = lines[number]
 		line:SetShown(words ~= nil)
@@ -455,13 +555,56 @@ function ns.DrawLetter()
 			line.value:SetText(words[2])
 		end
 	end
-	local top = #lines > 0 and (#lines * LINE + 12) or 0
+	if pane.lines[1] then
+		pane.lines[1]:ClearAllPoints()
+		pane.lines[1]:SetPoint("TOPLEFT", pane.child, "TOPLEFT", 0, -top)
+		pane.lines[1]:SetPoint("RIGHT", pane.child, "RIGHT", -8, 0)
+	end
+	if #lines > 0 then top = top + #lines * LINE + 12 end
 	pane.body:ClearAllPoints()
 	pane.body:SetPoint("TOPLEFT", pane.child, "TOPLEFT", 0, -top)
-	pane.body:SetWidth(width - 24)
+	pane.body:SetWidth(room)
 	pane.body:SetText(chosen.body ~= "" and chosen.body or (#lines == 0 and Skin.Colorize(L.NO_WORDS, "muted") or ""))
 	local textHeight = U.Measure(pane.body, "GetStringHeight", 14)
-	pane.childHeight = top + textHeight + 8
+	top = top + textHeight + 12
+	-- What it holds, big: its gold, then its items, two to a row (one when the pane is narrow).
+	local squares = {}
+	if letter.money > 0 and (letter.items[1] or letter.cod > 0) then squares[#squares + 1] = { money = letter.money } end
+	for _, item in ipairs(letter.items) do squares[#squares + 1] = { item = item } end
+	pane.holds:SetShown(squares[1] ~= nil)
+	if squares[1] then
+		pane.holds:ClearAllPoints()
+		pane.holds:SetPoint("TOPLEFT", pane.child, "TOPLEFT", 0, -top)
+		top = top + 20
+		local columns = room >= 330 and 2 or 1
+		local tileWidth = math.floor((room - (columns - 1) * TILE_GAP) / columns)
+		for number, what in ipairs(squares) do
+			local square = pane.squares[number]
+			square.money, square.item = what.money, what.item
+			if what.money then
+				square.icon:Set(COIN, nil)
+				square.count:SetText("")
+				square.name:SetText(U.Coins(what.money))
+				square.name:SetTextColor(Skin.RGB("gold"))
+				square.have:SetText("")
+			else
+				local item = what.item
+				square.icon:Set(item.icon, item.quality)
+				square.count:SetText(item.count > 1 and tostring(item.count) or "")
+				square.name:SetText(item.name)
+				square.name:SetTextColor(U.QualityColor(item.quality or 1))
+				square.have:SetText(item.id and L.HAVE_N:format(U.ItemCount(item.id)) or "")
+			end
+			local column, row = (number - 1) % columns, math.floor((number - 1) / columns)
+			square:ClearAllPoints()
+			square:SetPoint("TOPLEFT", pane.child, "TOPLEFT", column * (tileWidth + TILE_GAP), -(top + row * (TILE + TILE_GAP)))
+			square:SetWidth(tileWidth)
+			square:SetEnabled(not running)
+			square:Show()
+		end
+		top = top + math.ceil(#squares / columns) * (TILE + TILE_GAP)
+	end
+	pane.childHeight = top + 4
 	pane.viewHeight = viewHeight
 	pane.child:SetHeight(pane.childHeight)
 	local most = math.max(0, pane.childHeight - viewHeight)

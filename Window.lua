@@ -1,8 +1,8 @@
 local _, ns = ...
 local L = ns.L
 
--- Wanderer's mailbox: one window in place of the game's while you stand at a mailbox. A heading that says what
--- waits (the letters, the gold, what is to pay on delivery, the next letter leaving, your free slots), two tabs
+-- Wanderer's mailbox: one window in place of the game's while you stand at a mailbox. A heading (how many letters
+-- wait, your money; what they hold is the four tiles of the inbox, Inbox.lua), two tabs
 -- (the letters received, the letter you write), the game's own window kept open out of sight: a link brings it
 -- back for this visit (every feature of the game's mailbox stays there), a link beside it comes back here.
 -- Escape, or the cross, ends the visit as the game's window does. Postal or TradeSkillMaster's mailing loaded:
@@ -13,7 +13,7 @@ local U = W and W.Util
 local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
-local WIDTH, HEIGHT = 960, 640 -- at first; then as you leave it
+local WIDTH, HEIGHT = 1100, 760 -- at first (the tiles, the list and a letter at ease); then as you leave it
 local MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT = 780, 540, 1500, 1100
 ns.SOON_DAYS = 3 -- a letter leaving within this many days is said in the warning colour
 
@@ -97,15 +97,6 @@ function ns.UseGame() swap:GameOnce() end
 
 -- The window ----------------------------------------------------------------------------------------------------
 
--- A small chip of the heading: its words, a tone, a sentence under the mouse (a controller reaches it too).
-local function Chip(tip)
-	local chip = Skin.Chip(window)
-	chip:EnableMouse(true)
-	chip.padTip = true
-	Skin.Tooltip(chip, tip, "ANCHOR_BOTTOM")
-	return chip
-end
-
 function ns.ShowTab(name)
 	if not pages[name] then name = "inbox" end
 	local changed = name ~= current
@@ -123,27 +114,26 @@ local function Build(self)
 	local margin = self.margin
 	-- (opened silently at the mailbox, yet by the player: the controller comes to it, Wanderer's Pad.lua)
 	self.padTakes = true
-	-- (one line, in a box as tall as the line: the chips come right under it)
+	-- (one line, in a box as tall as the line)
 	self.title:SetSize(320, 20)
 	self.title:SetWordWrap(false)
 	-- The game's own window, and your money, on the right (the cog and the cross after them).
 	self.game = Skin.SwapButton(self, swap, L.GAME_WINDOW_DESC, false)
-	-- (the game look: the title in the game's bar; the button level with the cog, the chips on a line of their own
-	-- under it, the tabs under them: all higher by the title's room)
+	-- (the game look: the title in the game's bar; the button level with the cog, the tabs under them: all higher by
+	-- the title's room)
 	local gameLook = Skin.GameWindows and Skin.GameWindows()
 	self.gameLook = gameLook
 	if gameLook and self.cog then self.game:SetPoint("RIGHT", self.cog, "LEFT", -6, 0)
 	else self.game:SetPoint("TOPRIGHT", self, "TOPRIGHT", -(margin + 54), -margin + 2) end
-	self.money = Skin.Text(self, "GameTooltipText", "soft")
-	self.money:SetPoint("RIGHT", self.game, "LEFT", -18, 0)
-	-- What waits, in a row of chips under the title.
-	self.chips = {
-		gold = Chip(L.CHIP_GOLD_TIP), items = Chip(L.CHIP_ITEMS_TIP), cod = Chip(L.CHIP_COD_TIP),
-		leaving = Chip(function() return window.chips.leaving.tip end), free = Chip(L.CHIP_FREE_TIP),
-	}
-	-- The tabs, over a thin rule.
+	self.money = Skin.Text(self, "GameTooltipText", "text")
+	self.money:SetPoint("RIGHT", self.game, "LEFT", -18, -7)
+	-- ("You have", small, over your money)
+	self.moneyCaps = Skin.Caps(self, L.HEAD_YOU_HAVE)
+	self.moneyCaps:SetPoint("BOTTOMRIGHT", self.money, "TOPRIGHT", 0, 3)
+	-- The tabs, over a thin rule (the page's top: the inbox's tiles come right under it).
+	self.ruleOffset = gameLook and 43 or 76
 	local rule = Skin.Rule(self)
-	rule:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -(margin + (gameLook and 67 or 104)))
+	rule:SetPoint("TOPLEFT", self, "TOPLEFT", margin, -(margin + self.ruleOffset))
 	rule:SetPoint("RIGHT", self, "RIGHT", -margin, 0)
 	self.tabs = Skin.Tabs(self, { { "inbox", L.TAB_RECEIVED }, { "write", L.TAB_WRITE } }, function(name) ns.ShowTab(name) end)
 	self.tabs:SetPoint("BOTTOMLEFT", rule, "TOPLEFT", 0, 0)
@@ -200,10 +190,9 @@ function ns.OpenWindow(tab)
 	if window:IsShown() then ns.ShowTab(current) else window:Show() end
 end
 
--- The heading: what waits, said in the title and its chips; your money.
+-- The heading: how many letters wait; your money.
 function ns.DrawHeading()
 	if not window then return end
-	local held = ns.Holdings()
 	local _, total = ns.Letters()
 	if total == 0 then
 		window.title:SetText(L.TITLE_EMPTY)
@@ -211,35 +200,6 @@ function ns.DrawHeading()
 		window.title:SetText(U.Plural(total, L.TITLE_ONE, L.TITLE_MANY))
 	end
 	window.money:SetText(U.Coins(Clean(Safe(GetMoney)) or 0))
-	local chips = window.chips
-	chips.gold:Set(held.gold > 0 and L.CHIP_GOLD:format(U.Coins(held.gold)) or nil, "gold")
-	chips.items:Set(held.items > 0 and U.Plural(held.items, L.MSG_ITEM_ONE, L.MSG_ITEMS) or nil, "grey")
-	chips.cod:Set(held.cod > 0 and L.CHIP_COD:format(U.Coins(held.cod)) or nil, "red")
-	local leaving = held.leaving
-	if leaving then
-		chips.leaving:Set(L.CHIP_LEAVING:format(U.Ago(math.floor(leaving.days * 86400)), leaving.fate), "gold")
-		-- (the warning colour: a letter about to go)
-		chips.leaving.text:SetTextColor(Skin.RGB("warn"))
-		chips.leaving.ground:SetColorTexture(Skin.RGB("warn", 0.14))
-		chips.leaving.tip = L.CHIP_LEAVING_TIP:format(leaving.who or "?")
-	else
-		chips.leaving:Set(nil)
-	end
-	local free = ns.FreeSlots()
-	chips.free:Set(free and U.Plural(free, L.CHIP_FREE_ONE, L.CHIP_FREE_MANY) or nil, free == 0 and "red" or "grey")
-	-- (side by side, those shown)
-	local previous
-	for _, key in ipairs({ "gold", "items", "cod", "leaving", "free" }) do
-		local chip = chips[key]
-		chip:ClearAllPoints()
-		if chip:IsShown() then
-			if previous then chip:SetPoint("LEFT", previous, "RIGHT", 6, 0)
-			-- (the game look: under the line of the cog and the buttons, 22 high from 3 under the top)
-			elseif window.gameLook then chip:SetPoint("TOPLEFT", window, "TOPLEFT", window.margin, -31)
-			else chip:SetPoint("TOPLEFT", window.title, "BOTTOMLEFT", 0, -10) end
-			previous = chip
-		end
-	end
 	window.tabs:SetBadge("inbox", total > 0 and total or nil, "gold")
 end
 
