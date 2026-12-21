@@ -322,6 +322,14 @@ function ns.InitWindow()
 			if not On() then return end
 			atMailbox = true
 			Hear(true)
+			-- (the box is read when the game answers, MAIL_INBOX_UPDATE; a safety if it never does)
+			ns.inboxRead = false
+			C_Timer.After(5, function()
+				if atMailbox and ns.inboxRead == false then
+					ns.inboxRead = true
+					ns.DrawSoon()
+				end
+			end)
 			-- The game's window comes with this same event: placed now if it is there, else a moment later (the swap).
 			swap:Start()
 			HookVisitEnd()
@@ -340,6 +348,7 @@ function ns.InitWindow()
 		elseif event == "MAIL_CLOSED" then
 			return Ended()
 		end
+		if event == "MAIL_INBOX_UPDATE" then ns.inboxRead = true end
 		if ns.OnSendEvent and ns.OnSendEvent(event, ...) then return end
 		if ns.OnLetterEvent then ns.OnLetterEvent(event, ...) end
 		if event == "UI_ERROR_MESSAGE" then return end

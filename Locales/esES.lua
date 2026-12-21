@@ -217,4 +217,5 @@ ns.LOCALES.esES = {
 	ASK_STRANGER_ALWAYS = "Aceptar siempre de %s",
 	CHIP_STRANGER = "Desconocido",
 	TIP_STRANGER = "De un desconocido: una recogida en masa deja este oro.",
+	LOADING_INBOX = "Leyendo el buzón",
 }

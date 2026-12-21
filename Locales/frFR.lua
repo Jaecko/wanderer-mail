@@ -217,4 +217,5 @@ ns.LOCALES.frFR = {
 	ASK_STRANGER_ALWAYS = "Toujours accepter de %s",
 	CHIP_STRANGER = "Inconnu",
 	TIP_STRANGER = "D'un inconnu : une prise en masse laisse cet or.",
+	LOADING_INBOX = "Lecture de la boîte",
 }

@@ -217,4 +217,5 @@ ns.LOCALES.ruRU = {
 	ASK_STRANGER_ALWAYS = "Всегда принимать от %s",
 	CHIP_STRANGER = "Незнакомец",
 	TIP_STRANGER = "От незнакомца: массовое получение оставляет это золото.",
+	LOADING_INBOX = "Чтение почтового ящика",
 }

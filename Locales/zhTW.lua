@@ -217,4 +217,5 @@ ns.LOCALES.zhTW = {
 	ASK_STRANGER_ALWAYS = "一律接受 %s 的來信",
 	CHIP_STRANGER = "陌生人",
 	TIP_STRANGER = "來自陌生人：批次領取會保留這筆金幣。",
+	LOADING_INBOX = "正在讀取信箱",
 }

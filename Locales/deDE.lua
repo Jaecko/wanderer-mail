@@ -217,4 +217,5 @@ ns.LOCALES.deDE = {
 	ASK_STRANGER_ALWAYS = "Von %s immer akzeptieren",
 	CHIP_STRANGER = "Unbekannt",
 	TIP_STRANGER = "Von einem Fremden: eine Sammelentnahme lässt dieses Gold liegen.",
+	LOADING_INBOX = "Briefkasten wird gelesen",
 }

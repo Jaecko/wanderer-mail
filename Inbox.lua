@@ -264,7 +264,10 @@ local function DrawList()
 		row:Fill(entry, entry ~= nil and entry.letter ~= nil and entry.letter.index == chosen)
 		if entry and index <= list.count then DrawRow(row, entry) end
 	end
-	list.empty:SetShown(entries[1] == nil)
+	-- (the box not read yet this visit: the loading screen, never "empty" before the game has answered)
+	local waiting = entries[1] == nil and ns.inboxRead == false
+	list.empty:SetShown(entries[1] == nil and not waiting)
+	if waiting then list.loading:Start(L.LOADING_INBOX) else list.loading:Stop() end
 end
 
 -- A click on a letter: Shift takes it, Ctrl sends a player's back (asked first), else it is read on the right.
@@ -329,6 +332,8 @@ function ns.BuildInbox(frame)
 	})
 	list:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
 	list.empty:SetText(L.INBOX_EMPTY)
+	list.loading = Skin.Loading(list)
+	list.loading:SetPoint("TOP", list, "TOP", 0, -50)
 	for _, row in ipairs(list.rows) do Dress(row) end
 	-- The letter read, on the right.
 	page.letter = CreateFrame("Frame", nil, page)

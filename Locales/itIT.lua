@@ -217,4 +217,5 @@ ns.LOCALES.itIT = {
 	ASK_STRANGER_ALWAYS = "Accetta sempre da %s",
 	CHIP_STRANGER = "Sconosciuto",
 	TIP_STRANGER = "Da uno sconosciuto: un prelievo di massa lascia questo oro.",
+	LOADING_INBOX = "Lettura della cassetta",
 }

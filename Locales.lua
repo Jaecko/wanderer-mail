@@ -221,6 +221,7 @@ local LOCALES = {
 		ASK_STRANGER_ALWAYS = "Always accept from %s",
 		CHIP_STRANGER = "Unknown",
 		TIP_STRANGER = "From a stranger: a take of many leaves this gold.",
+		LOADING_INBOX = "Reading the mailbox",
 	},
 }
 ns.LOCALES = LOCALES

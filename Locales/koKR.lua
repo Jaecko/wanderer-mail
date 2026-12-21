@@ -217,4 +217,5 @@ ns.LOCALES.koKR = {
 	ASK_STRANGER_ALWAYS = "%s 님에게서 항상 수락",
 	CHIP_STRANGER = "모르는 사람",
 	TIP_STRANGER = "낯선 사람: 한꺼번에 받기는 이 골드를 남깁니다.",
+	LOADING_INBOX = "우편함을 읽는 중",
 }
