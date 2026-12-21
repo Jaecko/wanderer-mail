@@ -1303,10 +1303,19 @@ local function OpenRecipients(owner, pick)
 end
 ns.OpenRecipients = OpenRecipients -- (tests)
 
+local chipsAt, chipsFound
 local function LayoutChips()
 	if not chipRow then return end
 	local sending = _G.SendMailFrame and _G.SendMailFrame:IsVisible()
-	local wanted = On() and Settings().recipients and sending and Recipients()[1] ~= nil
+	local wanted = On() and Settings().recipients and sending
+	if wanted then
+		-- (the lists are long: looked at again every few seconds at most, like the known names)
+		local now = GetTime()
+		if chipsAt == nil or now - chipsAt >= 5 then
+			chipsAt, chipsFound = now, Recipients()[1] ~= nil
+		end
+		wanted = chipsFound
+	end
 	chipRow:SetShown(wanted and true or false)
 end
 
@@ -1504,8 +1513,19 @@ function ns.Init()
 	end
 	-- (the inbox and the bags speak many times at once: the card drawn again once, a moment after)
 	local refreshSoon = U.Debounce(0.1, ns.Refresh)
+	-- (the inbox read once for a burst of updates; a mailbox closing at once is read right away)
+	local recordPending = false
+	local recordSoon = U.Debounce(0.3, function()
+		if not recordPending then return end
+		recordPending = false
+		RecordLetters()
+	end)
 	events:SetScript("OnEvent", function(_, event, _, message)
 		if event == "MAIL_CLOSED" then
+			if recordPending then
+				recordPending = false
+				RecordLetters()
+			end
 			AtMailbox(false)
 			goOn = nil
 			return Finish()
@@ -1533,7 +1553,10 @@ function ns.Init()
 		end
 		if event == "MAIL_SHOW" then Build() end
 		-- (what this character keeps in its mailbox, for the notice on the others)
-		if event == "MAIL_INBOX_UPDATE" and On() and MailFrame and MailFrame:IsShown() then RecordLetters() end
+		if event == "MAIL_INBOX_UPDATE" and On() and MailFrame and MailFrame:IsShown() then
+			recordPending = true
+			recordSoon()
+		end
 		if event == "MAIL_INBOX_UPDATE" or event == "BAG_UPDATE_DELAYED" then return refreshSoon() end
 		ns.Refresh()
 	end)
