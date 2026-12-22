@@ -11,22 +11,17 @@ local L = ns.L
 local W = Wanderer
 local U = W and W.Util
 local Skin = W and W.Skin
-local Safe, Clean = U and U.Safe, U and U.Clean
+local Safe = U and U.Safe
 
 local WIDTH, HEIGHT = 1100, 760 -- at first (the tiles, the list and a letter at ease); then as you leave it
-local MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT = 780, 540, 1500, 1100
-ns.SOON_DAYS = 3 -- a letter leaving within this many days is said in the warning colour
+local MIN_WIDTH, MIN_HEIGHT, MAX_WIDTH, MAX_HEIGHT = 780, 620, 1500, 1100 -- (lower: a letter read through a slit)
 
 local window, swap, endHooked
 local atMailbox = false -- a mailbox open
 local current = "inbox" -- the tab shown: "inbox" or "write"
 local pages = {}
 
-local function Settings() return W.Settings("mail") end
-local function On()
-	local settings = Settings()
-	return settings and settings.enabled and true or false
-end
+local Settings, On = ns.Settings, ns.On -- (Mail.lua)
 
 -- Wanderer's mailbox wanted (an option).
 function ns.WindowWanted()
@@ -54,8 +49,8 @@ function ns.CurrentTab() return current end
 local function Draw()
 	if not (window and window:IsShown()) then return end
 	ns.DrawHeading()
-	if current == "inbox" and ns.DrawInbox then ns.DrawInbox() end
-	if current == "write" and ns.DrawSend then ns.DrawSend() end
+	if current == "inbox" then ns.DrawInbox() end
+	if current == "write" then ns.DrawSend() end
 end
 ns.DrawWindow = Draw
 local drawSoon -- (made at Init: Util.Debounce)
@@ -69,7 +64,7 @@ ns.TakeChanged = Draw
 local function HookVisitEnd()
 	if endHooked or not MailFrame then return end
 	endHooked = true
-	MailFrame:HookScript("OnHide", function() if ns.VisitEnded then ns.VisitEnded() end end)
+	MailFrame:HookScript("OnHide", function() ns.VisitEnded() end)
 end
 
 -- The game's own tab behind ours: its letter to write shown while ours is (an item right-clicked in the bags
@@ -77,7 +72,7 @@ end
 -- its own controller's focus.
 local function GameTab(tab)
 	if not ns.WindowInUse() then return end
-	if not (U.UsingPad and U.UsingPad()) and rawget(_G, "MailFrameTab_OnClick") then Safe(_G.MailFrameTab_OnClick, nil, tab) end
+	if not U.UsingPad() and rawget(_G, "MailFrameTab_OnClick") then Safe(_G.MailFrameTab_OnClick, nil, tab) end
 	Safe(rawget(_G, "SetSendMailShowing"), tab == 2)
 	-- (the game's own fields, out of sight, never keep the keys: they would swallow what you type here)
 	for _, name in ipairs({ "SendMailNameEditBox", "SendMailSubjectEditBox", "SendMailBodyEditBox" }) do
@@ -114,22 +109,26 @@ local function Build(self)
 	local margin = self.margin
 	-- (opened silently at the mailbox, yet by the player: the controller comes to it, Wanderer's Pad.lua)
 	self.padTakes = true
-	-- (one line, in a box as tall as the line)
+	-- (one line, in a box as tall as the line; its width: DrawHeading)
 	self.title:SetSize(320, 20)
 	self.title:SetWordWrap(false)
 	-- The game's own window, and your money, on the right (the cog and the cross after them).
 	self.game = Skin.SwapButton(self, swap, L.GAME_WINDOW_DESC, false)
 	-- (the game look: the title in the game's bar; the button level with the cog, the tabs under them: all higher by
 	-- the title's room)
-	local gameLook = Skin.GameWindows and Skin.GameWindows()
+	local gameLook = Skin.GameWindows()
 	self.gameLook = gameLook
-	if gameLook and self.cog then self.game:SetPoint("RIGHT", self.cog, "LEFT", -6, 0)
-	else self.game:SetPoint("TOPRIGHT", self, "TOPRIGHT", -(margin + 54), -margin + 2) end
+	self.game:SetPoint("RIGHT", self.help, "LEFT", -6, 0)
 	self.money = Skin.Text(self, "GameTooltipText", "text")
-	self.money:SetPoint("RIGHT", self.game, "LEFT", -18, -7)
-	-- ("You have", small, over your money)
+	-- ("You have", small, over your money; the game look has one line only there: before it)
 	self.moneyCaps = Skin.Caps(self, L.HEAD_YOU_HAVE)
-	self.moneyCaps:SetPoint("BOTTOMRIGHT", self.money, "TOPRIGHT", 0, 3)
+	if gameLook then
+		self.money:SetPoint("RIGHT", self.game, "LEFT", -18, 0)
+		self.moneyCaps:SetPoint("RIGHT", self.money, "LEFT", -6, 0)
+	else
+		self.moneyCaps:SetPoint("TOPRIGHT", self.game, "TOPLEFT", -18, 0)
+		self.money:SetPoint("TOPRIGHT", self.moneyCaps, "BOTTOMRIGHT", 0, -3)
+	end
 	-- The tabs, over a thin rule (the page's top: the inbox's tiles come right under it).
 	self.ruleOffset = gameLook and 43 or 76
 	local rule = Skin.Rule(self)
@@ -165,6 +164,7 @@ end
 
 local function Create()
 	Skin.Window({ name = "WandererMailWindow", kicker = L.KICKER, title = "", titleFont = "GameFontNormalLarge", margin = 10, settings = "ext:mail",
+		help = L.HINT_INBOX .. "\n" .. L.ATTACH_HINT, helpPad = L.HINT_INBOX_PAD .. "\n" .. L.ATTACH_HINT_PAD,
 		point = { "TOPLEFT", UIParent, "TOPLEFT", 24, -110 }, save = "mailPos", key = "mail",
 		-- (the game's own sounds of the mailbox; quiet when the visit itself opens or ends: the game's window plays them)
 		sounds = { "IG_CHARACTER_INFO_OPEN", "IG_CHARACTER_INFO_CLOSE" },
@@ -194,12 +194,18 @@ end
 function ns.DrawHeading()
 	if not window then return end
 	local _, total = ns.Letters()
-	if total == 0 then
-		window.title:SetText(L.TITLE_EMPTY)
-	else
+	if total > 0 then
 		window.title:SetText(U.Plural(total, L.TITLE_ONE, L.TITLE_MANY))
+	else
+		-- (never "none" before the game has answered)
+		window.title:SetText(ns.inboxRead == false and L.LOADING_INBOX or L.TITLE_EMPTY)
 	end
-	window.money:SetText(U.Coins(Clean(Safe(GetMoney)) or 0))
+	window.money:SetText(U.Coins(U.Money()))
+	-- (the title up to your money; in the game look it stands in the bar above)
+	if not window.gameLook then
+		local taken = math.max(U.Measure(window.money, "GetStringWidth", 60), U.Measure(window.moneyCaps, "GetStringWidth", 60))
+		window.title:SetWidth(math.max(160, window:GetWidth() - 2 * window.margin - 68 - window.game:GetWidth() - 18 - taken - 16))
+	end
 	window.tabs:SetBadge("inbox", total > 0 and total or nil, "gold")
 end
 
@@ -215,8 +221,8 @@ local function Close()
 		window:Hide()
 	end
 	swap:End()
-	if ns.LetterClosed then ns.LetterClosed() end
-	if ns.SendClosed then ns.SendClosed() end
+	ns.LetterClosed()
+	ns.SendClosed()
 end
 
 local AT_MAILBOX = { "MAIL_INBOX_UPDATE", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "PLAYER_MONEY",
@@ -234,12 +240,12 @@ function ns.InitWindow()
 		link = L.WINDOW_LINK, linkTip = L.WINDOW_LINK_DESC, linkWanted = LinkWanted,
 		-- (what you were writing goes with the game's window, and comes back with ours)
 		onGame = function()
-			if ns.HandDraft then ns.HandDraft(true) end
+			ns.HandDraft(true)
 			if window and window:IsShown() then window:Hide() end
 			ns.Refresh()
 		end,
 		onWanderer = function(tab)
-			if ns.HandDraft then ns.HandDraft(false) end
+			ns.HandDraft(false)
 			ns.Refresh()
 			ns.OpenWindow(tab)
 		end,
@@ -254,13 +260,10 @@ function ns.InitWindow()
 		ns.DrawSoon()
 	end
 	local events = CreateFrame("Frame")
-	local function Hear(on)
-		for _, event in ipairs(AT_MAILBOX) do pcall(on and events.RegisterEvent or events.UnregisterEvent, events, event) end
-	end
 	-- The visit over, however the game says it (its event, its window put away, its interaction ended): once.
 	local function Ended()
 		if not atMailbox then return end
-		Hear(false)
+		U.Hear(events, AT_MAILBOX, false)
 		Close()
 	end
 	function ns.VisitEnded()
@@ -277,7 +280,7 @@ function ns.InitWindow()
 		if event == "MAIL_SHOW" then
 			if not On() then return end
 			atMailbox = true
-			Hear(true)
+			U.Hear(events, AT_MAILBOX)
 			-- (the box is read when the game answers, MAIL_INBOX_UPDATE; a safety if it never does)
 			ns.inboxRead = false
 			C_Timer.After(5, function()
@@ -292,7 +295,7 @@ function ns.InitWindow()
 			C_Timer.After(0, function() if atMailbox then HookVisitEnd() end end)
 			if swap:Wanderer() then
 				current = "inbox"
-				if ns.LetterOpened then ns.LetterOpened() end
+				ns.LetterOpened()
 				if not window then Create() end
 				-- (the game's window plays its own sound as the visit begins)
 				window.quiet = not window:IsShown()
@@ -305,14 +308,12 @@ function ns.InitWindow()
 			return Ended()
 		end
 		if event == "MAIL_INBOX_UPDATE" then ns.inboxRead = true end
-		if ns.OnSendEvent and ns.OnSendEvent(event, ...) then return end
-		if ns.OnLetterEvent then ns.OnLetterEvent(event, ...) end
+		ns.OnSendEvent(event, ...)
+		ns.OnLetterEvent(event)
 		if event == "UI_ERROR_MESSAGE" then return end
 		ns.DrawSoon()
 	end)
-	pcall(events.RegisterEvent, events, "MAIL_SHOW")
-	pcall(events.RegisterEvent, events, "MAIL_CLOSED")
-	pcall(events.RegisterEvent, events, "PLAYER_INTERACTION_MANAGER_FRAME_HIDE")
+	U.Hear(events, { "MAIL_SHOW", "MAIL_CLOSED", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE" })
 end
 
 -- The settings' row changed while at a mailbox: the window chosen now is the one shown.

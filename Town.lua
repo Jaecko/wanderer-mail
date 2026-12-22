@@ -9,7 +9,6 @@ local U = W and W.Util
 
 -- (Init only, once Wanderer's check has passed)
 function ns.InitTown()
-	if not (W.TownLine and U) then return end
 	W.TownLine(function()
 		local newMail = U.Clean(U.Safe(HasNewMail)) and true or false
 		local leaves = ns.OwnLeaving()

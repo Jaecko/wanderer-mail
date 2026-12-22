@@ -13,8 +13,6 @@ local U = W and W.Util
 local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
-local ItemClick = U.ItemClick
-
 local MAX_SEND = rawget(_G, "ATTACHMENTS_MAX_SEND") or 12
 local MAX_COD = (rawget(_G, "MAX_COD_AMOUNT") or 10000) * 10000 -- copper: the most asked on delivery
 local SQUARE, SQUARE_GAP, PER_ROW = 40, 6, 6
@@ -26,10 +24,7 @@ local BUTTONS = 40 -- "Clear" and "Send"
 local STATUS = 32 -- under the words: the word on what happened
 local PILL_HEIGHT, DOT, ROW, MORE_WIDTH = 22, 16, 28, 52 -- a suggestion, its disc, a line of them, room for "+N"
 local POOL = 16 -- suggestions made at most (the list of recipients holds that many)
-local GROUPS = { -- the kinds of suggestion, in the order shown (cap: how many at most on a line)
-	{ key = "recent", text = "SEND_RECENT", cap = 6 }, { key = "mine", text = "SEND_MINE", cap = 6 },
-	{ key = "friends", text = "SEND_FRIENDS", cap = 6 }, { key = "guild", text = "SEND_GUILD", cap = 4 },
-}
+local CAPS = { recent = 6, mine = 6, friends = 6, guild = 4 } -- suggestions at most on the line of each kind (Mail.lua's)
 local SEND_WAIT = 15 -- seconds: the game's answer to a letter sent, waited for
 
 local page, form
@@ -38,9 +33,8 @@ local sending -- the letter given to the game: { name, at }
 local lastError -- the game's last refusal: { text, at }
 local previousItem = "" -- the subject the first item wrote (the game's way: changed with it while you leave it)
 
-local function Settings() return W.Settings("mail") end
-local function Pad() return U.UsingPad and U.UsingPad() or false end
-local function Money() return Clean(Safe(GetMoney)) or 0 end
+local Settings = ns.Settings
+local function Pad() return U.UsingPad() end
 local function Postage() return tonumber(Clean(Safe(rawget(_G, "GetSendMailPrice")))) or 0 end
 
 -- What the letter carries now, as the game holds it: { slot, name, id, icon, count, quality, link }.
@@ -82,7 +76,7 @@ end
 local function Within(copper)
 	copper = math.max(0, math.floor(tonumber(copper) or 0))
 	if cod then return math.min(copper, MAX_COD) end
-	return math.min(copper, math.max(0, Money() - Postage()))
+	return math.min(copper, math.max(0, U.Money() - Postage()))
 end
 
 local clamping = false
@@ -100,21 +94,14 @@ end
 -- Recipients ------------------------------------------------------------------------------------------------------
 
 -- Who to write to, read again every few seconds at most (a guild's roster is long; the field is drawn at each key).
-local recipients, recipientsAt, recipientsMore
+local recipients, recipientsAt, recipientsLeft
 local function Recipients()
 	if not recipients or GetTime() - recipientsAt > 3 then
-		recipients, recipientsMore = ns.Recipients()
+		local _
+		recipients, _, recipientsLeft = ns.Recipients()
 		recipientsAt = GetTime()
 	end
-	return recipients, recipientsMore
-end
-
--- The kind of suggestion a recipient is (Mail.lua's own list says it in the tip it gives each).
-local function GroupOf(who)
-	if who.mine then return "mine" end
-	if who.tip == L.RECENT_TIP then return "recent" end
-	if who.tip == L.FRIEND_TIP then return "friends" end
-	return "guild"
+	return recipients, recipientsLeft
 end
 
 -- A name written in the field (the subject next, as the game does; a keyboard's only).
@@ -125,10 +112,16 @@ local function Pick(name)
 end
 
 -- A name begun: the game's completion (its friends, guild, those met), else one of yours, finished in place, the
--- rest highlighted (typing on replaces it), as in the game's own field.
+-- rest highlighted (typing on replaces it), as in the game's own field. Returns it and where its rest begins.
 local function Suggest(text)
-	local lower = text:lower()
-	local function Fits(name) return type(name) == "string" and #name > #text and name:sub(1, #text):lower() == lower end
+	-- (letters compared one for one, small and without accents: "elo" finds "Élodie", its first letter two bytes long)
+	local count, begun = #U.Letters(text), U.Fold(text)
+	local function Rest(name)
+		local letters = type(name) == "string" and U.Letters(name) or {}
+		if #letters <= count then return nil end
+		local start = table.concat(letters, "", 1, count)
+		return U.Fold(start) == begun and #start or nil
+	end
 	local auto = rawget(_G, "C_AutoComplete")
 	local complete = auto and auto.GetAutoCompleteResults
 	local lists = rawget(_G, "AUTOCOMPLETE_LIST")
@@ -138,26 +131,28 @@ local function Suggest(text)
 		if type(results) == "table" then
 			for _, result in ipairs(results) do
 				local name = type(result) == "table" and Clean(result.name) or Clean(result)
-				if Fits(name) then return name end
+				local rest = Rest(name)
+				if rest then return name, rest end
 			end
 		end
 	end
 	for _, who in ipairs((Recipients())) do
-		if Fits(who.name) then return who.name end
+		local rest = Rest(who.name)
+		if rest then return who.name, rest end
 	end
 	return nil
 end
 
-local function Complete(box, typed)
-	if not typed then return end
+-- (a letter typed only, as the game does: one erased stays erased)
+local function Complete(box)
 	local text = box:GetText() or ""
 	if text == "" then return end
 	local cursor = box.GetCursorPosition and box:GetCursorPosition()
 	if cursor and cursor ~= #text then return end
-	local name = Suggest(text)
+	local name, rest = Suggest(text)
 	if not name then return end
 	box:SetText(name)
-	if box.HighlightText then box:HighlightText(#text, #name) end
+	if box.HighlightText then box:HighlightText(rest, #name) end
 	if box.SetCursorPosition then box:SetCursorPosition(#name) end
 end
 ns.CompleteName = Complete -- (tests)
@@ -192,7 +187,8 @@ end
 local function PlainCoins(copper)
 	local words = {}
 	for _, coin in ipairs({ { "GOLD_AMOUNT", 10000, "%dg" }, { "SILVER_AMOUNT", 100, "%ds" }, { "COPPER_AMOUNT", 1, "%dc" } }) do
-		local count = math.floor(copper / coin[2]) % (coin[2] == 10000 and math.huge or 100)
+		local count = math.floor(copper / coin[2])
+		if coin[2] < 10000 then count = count % 100 end
 		if count > 0 then words[#words + 1] = (rawget(_G, coin[1]) or coin[3]):format(count) end
 	end
 	return table.concat(words, " ")
@@ -214,7 +210,7 @@ function ns.SendLetter()
 	if subject == "" then return Say(L.SEND_NEED_SUBJECT, "bad") end
 	if cod and not items[1] then return Say(L.COD_NEEDS_ITEM, "bad") end
 	if cod and copper == 0 then return Say(L.COD_NEEDS_AMOUNT, "bad") end
-	if Postage() > Money() then return Say(L.SEND_NO_POSTAGE, "bad") end
+	if Postage() > U.Money() then return Say(L.SEND_NO_POSTAGE, "bad") end
 	if copper == 0 then return Give(name, subject, body, 0) end
 	local question = cod and L.ASK_SEND_COD:format(name, U.Coins(copper)) or L.ASK_SEND_GOLD:format(U.Coins(copper), name)
 	Skin.Ask(question, function()
@@ -256,33 +252,37 @@ function ns.Reply(sender, subject)
 	ns.DrawSend()
 end
 
--- The letter written handed to the game's window, or taken back from it (toGame false), as you switch.
+-- The letter written handed to the game's window, or taken back from it (toGame false), as you switch: as it is, a field
+-- emptied too (a letter sent there comes back empty), its gold sent or asked on delivery with it.
 function ns.HandDraft(toGame)
 	if not form then return end
 	local boxes = { { form.name, _G.SendMailNameEditBox }, { form.subject, _G.SendMailSubjectEditBox }, { form.body, _G.SendMailBodyEditBox } }
 	for _, pair in ipairs(boxes) do
 		local mine, game = pair[1], pair[2]
 		if game and game.SetText then
-			if toGame and (mine:GetText() or "") ~= "" then
-				game:SetText(mine:GetText())
-			elseif not toGame and (game:GetText() or "") ~= "" then
-				mine:SetText(game:GetText())
-			end
+			if toGame then game:SetText(mine:GetText() or "") else mine:SetText(game:GetText() or "") end
 		end
+	end
+	local setGold = rawget(_G, "MoneyInputFrame_SetCopper")
+	if not (setGold and _G.SendMailMoney) then return end
+	if toGame then
+		Safe(rawget(_G, "SendMailRadioButton_OnClick"), cod and 2 or 1)
+		Safe(setGold, _G.SendMailMoney, form.money:Get())
+	else
+		local gold, asked = ns.Carried()
+		cod = asked > 0
+		form.choices:Select(cod and "cod" or "send")
+		form.money:Set(cod and asked or gold)
 	end
 end
 
--- The game's answers about the letter sent (true: nothing else to do for that event).
+-- The game's answers about the letter sent.
 function ns.OnSendEvent(event, ...)
 	if event == "UI_ERROR_MESSAGE" then
 		if sending then lastError = { text = Clean((select(2, ...))), at = GetTime() } end
-		return false
-	end
-	if event == "MAIL_SEND_INFO_UPDATE" then
+	elseif event == "MAIL_SEND_INFO_UPDATE" then
 		AutoSubject()
-		return false
-	end
-	if event == "MAIL_SEND_SUCCESS" and sending then
+	elseif event == "MAIL_SEND_SUCCESS" and sending then
 		local name = sending.name
 		sending = nil
 		Empty()
@@ -291,16 +291,13 @@ function ns.OnSendEvent(event, ...)
 		local gameBox = _G.SendMailNameEditBox
 		if gameBox and gameBox.HasFocus and gameBox:HasFocus() then gameBox:ClearFocus() end
 		if ns.CurrentTab() == "write" and not Pad() then form.name:SetFocus() end
-		return false
-	end
-	if event == "MAIL_FAILED" and sending then
+	elseif event == "MAIL_FAILED" and sending then
 		sending = nil
 		local said = lastError and GetTime() - lastError.at < 3 and lastError.text
 		Say(type(said) == "string" and said ~= "" and said or L.SEND_FAILED, "bad")
-		return false
+	elseif event == "PLAYER_MONEY" then
+		Clamp()
 	end
-	if event == "PLAYER_MONEY" then Clamp() end
-	return false
 end
 
 -- The visit over: nothing waits (the game empties its own letter as its window closes).
@@ -340,27 +337,13 @@ local function Square(slot)
 	square:RegisterForDrag("LeftButton")
 	square.icon = Skin.Icon(square, SQUARE)
 	square.icon:SetAllPoints()
-	-- (on the icon: the kit's icon is a frame of its own, above what the square draws)
-	local game = Skin.GameWindows()
-	-- (the game look: the count in the game's number font, its square's light under the mouse, as its item buttons)
-	square.count = game and square.icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal") or Skin.Text(square.icon, "GameTooltipTextSmall", "text")
-	square.count:SetPoint("BOTTOMRIGHT", square, "BOTTOMRIGHT", -3, 3)
+	ns.DressSquare(square)
 	square.plus = Skin.Glyph(square.icon, "plus", 12)
 	square.plus:SetPoint("CENTER")
 	square.plus:SetAlpha(0.35)
-	local hover = square.icon:CreateTexture(nil, "OVERLAY")
-	hover:SetAllPoints()
-	if game then
-		hover:SetTexture("Interface\\Buttons\\ButtonHilight-Square")
-		hover:SetBlendMode("ADD")
-	else
-		hover:SetColorTexture(1, 1, 1, Skin.HOVER)
-	end
-	hover:Hide()
-	square.hover = hover
 	square:SetScript("OnClick", function(self, mouse)
 		local item = self.item
-		if item and mouse ~= "RightButton" and ItemClick(item.link) then return end
+		if item and mouse ~= "RightButton" and U.ItemClick(item.link) then return end
 		local click = rawget(_G, "ClickSendMailItemButton")
 		-- (an item held: into this square; one here: back to the hand, or the bags with the right button or a
 		-- controller)
@@ -375,15 +358,13 @@ local function Square(slot)
 	square:SetScript("OnEnter", function(self)
 		self.hover:Show()
 		if self.item then
-			if Skin.ShowGameTip then
-				Skin.ShowGameTip(self, function(tip)
-					if tip.SetSendMailItem then
-						Safe(tip.SetSendMailItem, tip, self.slot)
-					elseif self.item.link then
-						tip:SetHyperlink(self.item.link)
-					end
-				end, "ANCHOR_RIGHT", { { L.ATTACHED_TIP, Skin.RGB("muted") } })
-			end
+			Skin.ShowGameTip(self, function(tip)
+				if tip.SetSendMailItem then
+					Safe(tip.SetSendMailItem, tip, self.slot)
+				elseif self.item.link then
+					tip:SetHyperlink(self.item.link)
+				end
+			end, "ANCHOR_RIGHT", { { L.ATTACHED_TIP, Skin.RGB("muted") } })
 		else
 			Skin.ShowTip(self, { { Pad() and L.ATTACH_HINT_PAD or L.ATTACH_HINT, Skin.RGB("text") } }, "ANCHOR_RIGHT")
 		end
@@ -409,35 +390,14 @@ local function Caption(text)
 	return caps
 end
 
--- A name's first letter (a whole one: "É" is two bytes).
-local function Initial(text)
-	local letter = (text or ""):match("^[%z\1-\127\194-\244][\128-\191]*") or "?"
-	return U.Upper(letter)
-end
-
--- A name cut to a few letters, "..." after (letters whole, never half of one).
-local function Cut(text, most)
-	local count = 0
-	for position in text:gmatch("()[%z\1-\127\194-\244][\128-\191]*") do
-		count = count + 1
-		if count > most then return text:sub(1, position - 1) .. "..." end
-	end
-	return text
-end
-
 -- A suggestion: a round disc with the name's first letter (in its class's colour when known), then the name; one click
 -- writes it in "To". A button of the kit: the controller reaches it, its tooltip says who it is.
 local function Pill()
 	local pill = Skin.SmallButton(page, "", function(self) if self.who then Pick(self.who.name) end end,
 		function(self) return self.who and self.who.tip or nil end, PILL_HEIGHT)
-	pill.dot = pill:CreateTexture(nil, "ARTWORK")
-	pill.dot:SetSize(DOT, DOT)
+	pill.dot = ns.Avatar(pill, DOT)
 	pill.dot:SetPoint("LEFT", pill, "LEFT", 5, 0)
-	pill.dot:SetTexture("Interface\\Buttons\\WHITE8X8")
-	Skin.RoundMask(pill, pill.dot)
-	pill.initial = Skin.CreateText(pill, "GameTooltipTextSmall")
-	pill.initial:SetPoint("CENTER", pill.dot, "CENTER", 0, 0)
-	pill.initial:SetJustifyH("CENTER")
+	pill.initial = pill.dot.initial
 	-- (the words off centre, to the right of the disc; kept so as the button is pressed and let go)
 	local function Seat(self, down)
 		self.caption:ClearAllPoints()
@@ -454,9 +414,7 @@ local function FillPill(pill, who)
 	pill.who = who
 	local label = who.label or who.name
 	local r, g, b = U.ClassRGB(who.class, "muted")
-	pill.dot:SetColorTexture(r, g, b, 0.3)
-	pill.initial:SetText(Initial(label))
-	pill.initial:SetTextColor(r, g, b)
+	pill.dot:Set({ group = "players", sender = label, class = who.class })
 	pill:SetLabel(who.class and (U.ColorCode(r, g, b) .. label .. "|r") or label)
 	pill:SetWidth(U.Measure(pill.caption, "GetStringWidth", 50) + DOT + 20)
 	pill:Seat()
@@ -474,14 +432,12 @@ function ns.BuildSend(frame)
 	form.toCaps = Caption(L.TO)
 	form.name = Skin.CreateInput(page, nil, 77, {
 		hint = L.TO_HINT,
-		onChange = function(self, typed)
-			Complete(self, typed)
-			ns.DrawSend()
-		end,
+		onChange = function() ns.DrawSend() end,
 		onEnter = function() form.subject:SetFocus() end,
 	})
 	form.name:SetHeight(28)
 	form.name:SetScript("OnTabPressed", function() form.subject:SetFocus() end)
+	form.name:SetScript("OnChar", Complete)
 	form.pick = Skin.GlyphButton(page, "down", 10, L.SEND_TO_TIP, function(self) ns.OpenRecipients(self, Pick) end)
 	form.pick:SetPoint("RIGHT", form.name, "RIGHT", -4, 0)
 	form.pick:SetFrameLevel((form.name:GetFrameLevel() or 1) + 2)
@@ -492,14 +448,14 @@ function ns.BuildSend(frame)
 	-- The suggestions under the field: a word for each kind, then the names of that kind, "+N" for the rest.
 	form.quick = {}
 	for index = 1, POOL do form.quick[index] = Pill() end
-	form.groupWords = {}
-	for index, group in ipairs(GROUPS) do
+	form.groupWords, form.mores = {}, {}
+	for _, kind in ipairs(ns.RECIPIENT_KINDS) do
 		local words = Skin.Text(page, "GameTooltipTextSmall", "muted")
 		if words.SetWordWrap then words:SetWordWrap(false) end
-		words:SetText(L[group.text])
-		form.groupWords[index] = words
+		words:SetText(L[ns.RECIPIENT_WORDS[kind]])
+		form.groupWords[kind] = words
+		form.mores[kind] = Skin.SmallButton(page, "", function(self) ns.OpenRecipients(self, Pick) end, L.SEND_TO_TIP, PILL_HEIGHT)
 	end
-	form.more = Skin.SmallButton(page, "", function(self) ns.OpenRecipients(self, Pick) end, L.SEND_TO_TIP, PILL_HEIGHT)
 	-- Subject.
 	form.subjectCaps = Caption(L.SUBJECT)
 	form.subject = Skin.CreateInput(page, nil, 64, {
@@ -571,7 +527,8 @@ function ns.BuildSend(frame)
 	-- A word on what happened (sending, sent, the game's refusal), under the words.
 	form.status = Skin.Text(page, "GameTooltipTextSmall", "muted")
 	form.status:SetJustifyH("LEFT")
-	if form.status.SetWordWrap then form.status:SetWordWrap(false) end
+	form.status:SetJustifyV("TOP")
+	if form.status.SetMaxLines then form.status:SetMaxLines(2) end
 	-- What it carries: twelve squares (an item dropped anywhere on them, or right-clicked in your bags), then their names.
 	form.attachCaps = Caption(L.ATTACHMENTS)
 	form.attachCount = Skin.Text(page, "GameTooltipTextSmall", "muted")
@@ -660,6 +617,9 @@ local function Layout(width, height, rows)
 	local right = formWidth + GAP
 	local rightWidth = width - right
 	local inner = rightWidth - 2 * PAD
+	-- (what holds a line of text grows with the text)
+	local grow = math.max(1, Skin.TextScale())
+	local step, statusHeight = math.floor(18 * grow + 0.5), math.floor(STATUS * grow + 0.5)
 	local function Put(frame, x, top, w, h)
 		frame:ClearAllPoints()
 		frame:SetPoint("TOPLEFT", page, "TOPLEFT", x, -top)
@@ -677,13 +637,13 @@ local function Layout(width, height, rows)
 	Put(form.subject, 0, y + 16, formWidth)
 	y = y + 16 + 28 + 10
 	Put(form.bodyCaps, 0, y)
-	Put(form.paper, 0, y + 16, formWidth, math.max(80, height - STATUS - (y + 16)))
+	Put(form.paper, 0, y + 16, formWidth, math.max(80, height - statusHeight - (y + 16)))
 	form.body:SetWidth(formWidth - Skin.SCROLL_WIDTH - 6)
 	-- (as tall as the sheet at least: a click anywhere on it writes; longer words make it grow)
 	form.body:SetHeight(math.max(60, (form.paper:GetHeight() or 80) - 4))
 	form.status:ClearAllPoints()
-	form.status:SetPoint("LEFT", page, "BOTTOMLEFT", 2, STATUS / 2 + 4)
-	form.status:SetWidth(formWidth)
+	form.status:SetPoint("TOPLEFT", form.paper, "BOTTOMLEFT", 2, -4)
+	form.status:SetWidth(formWidth - 4)
 	-- The right column: three cards, the summary stuck to the bottom. The squares are as large as the width and the
 	-- height allow; short of height, the small titles of the gold and the summary go (their cards say what they hold).
 	local tight, recapHeight, goldHeight, hint, box = false, 0, 0, 14, 22
@@ -694,18 +654,19 @@ local function Layout(width, height, rows)
 	if list[1] then
 		for last = #list, 1, -1 do
 			form.attachNames:SetText(table.concat(list, ", ", 1, last) .. (last < #list and (", +" .. (#list - last)) or ""))
-			if U.Measure(form.attachNames, "GetStringHeight", 14) <= 28 then break end
+			if U.Measure(form.attachNames, "GetStringHeight", 14) <= 28 * grow then break end
 		end
 	else
 		form.attachNames:SetText(form.help)
 	end
+	local recapLines = 2 * step + 10 + math.floor(20 * grow + 0.5) -- (the postage, the gold, the rule, what you pay)
 	for pass = 1, 2 do
 		tight = pass == 2
-		local title = tight and 0 or 18
+		local title = tight and 0 or step
 		local note = cod and math.max(14, U.Measure(form.moneyNote, "GetStringHeight", 28)) + 8 or 0
-		recapHeight = 2 * PAD + title + 66 + 8 + BUTTONS
+		recapHeight = 2 * PAD + title + recapLines + 8 + BUTTONS
 		goldHeight = 2 * PAD + title + 28 + 8 + 28 + note
-		hint = Skin.Within(U.Measure(form.attachNames, "GetStringHeight", 14), 14, 42)
+		hint = Skin.Within(U.Measure(form.attachNames, "GetStringHeight", 14), 14, 42 * grow)
 		local room = height - recapHeight - goldHeight - 2 * CARD_GAP - (2 * PAD + 16 + 8 + 8 + hint)
 		box = math.floor(math.min((inner - (PER_ROW - 1) * SQUARE_GAP) / PER_ROW, (room - SQUARE_GAP) / 2))
 		if box >= 34 then break end
@@ -732,7 +693,7 @@ local function Layout(width, height, rows)
 	Put(form.attachNames, right + PAD, gridTop + grid + 8, inner, hint)
 	-- The gold.
 	local goldTop = attachHeight + CARD_GAP
-	local title = tight and 0 or 18
+	local title = tight and 0 or step
 	Put(form.goldCard, right, goldTop, rightWidth, goldHeight)
 	form.moneyCaps:ClearAllPoints()
 	form.moneyCaps:SetPoint("TOPLEFT", page, "TOPLEFT", right + PAD, -(goldTop + PAD))
@@ -755,84 +716,79 @@ local function Layout(width, height, rows)
 		label:SetWidth(math.max(40, inner - U.Measure(value, "GetStringWidth", 70) - 8))
 	end
 	Line(form.postageLabel, form.postage, lines)
-	Line(form.goldLabel, form.goldLine, lines + 18)
+	Line(form.goldLabel, form.goldLine, lines + step)
 	form.recapRule:ClearAllPoints()
-	form.recapRule:SetPoint("TOPLEFT", page, "TOPLEFT", right + PAD, -(lines + 40))
-	form.recapRule:SetPoint("TOPRIGHT", page, "TOPLEFT", right + PAD + inner, -(lines + 40))
-	Line(form.totalLabel, form.total, lines + 46)
+	form.recapRule:SetPoint("TOPLEFT", page, "TOPLEFT", right + PAD, -(lines + 2 * step + 4))
+	form.recapRule:SetPoint("TOPRIGHT", page, "TOPLEFT", right + PAD + inner, -(lines + 2 * step + 4))
+	Line(form.totalLabel, form.total, lines + 2 * step + 10)
 	local buttons = recapTop + recapHeight - PAD - BUTTONS
 	form.clear:Fit()
 	Put(form.clear, right + PAD, buttons)
 	Put(form.send, right + PAD + form.clear:GetWidth() + 8, buttons, math.max(100, inner - form.clear:GetWidth() - 8))
 end
 
--- The suggestions, a line for each kind that has any: its word, then as many names as fit, "+N" for the rest (the
--- list of all, its own "more" line). Returns how many lines there are.
+-- The suggestions, a line for each kind that has any: its word, then as many names as fit, "+N" for the rest of that kind
+-- (it opens the list): { { kind, list, left (those the list of recipients has no room for) } }.
 local function Groups()
-	local list, more = Recipients()
-	local by = {}
+	local list, left = Recipients()
+	local by, lines = {}, {}
 	for _, who in ipairs(list) do
-		local key = GroupOf(who)
-		by[key] = by[key] or {}
-		by[key][#by[key] + 1] = who
+		by[who.kind] = by[who.kind] or {}
+		by[who.kind][#by[who.kind] + 1] = who
 	end
-	local lines = {}
-	for index, group in ipairs(GROUPS) do
-		if by[group.key] then lines[#lines + 1] = { index = index, cap = group.cap, list = by[group.key] } end
+	for _, kind in ipairs(ns.RECIPIENT_KINDS) do
+		if by[kind] then lines[#lines + 1] = { kind = kind, list = by[kind], left = left[kind] } end
 	end
-	return lines, more or 0
+	return lines
 end
 
-local function DrawQuick(lines, more)
+local function DrawQuick(lines)
 	local width = form.formWidth
 	local labelWidth = 0
-	for _, words in ipairs(form.groupWords) do labelWidth = math.max(labelWidth, U.Measure(words, "GetStringWidth", 60)) end
+	for kind, words in pairs(form.groupWords) do
+		labelWidth = math.max(labelWidth, U.Measure(words, "GetStringWidth", 60))
+		words:Hide()
+		form.mores[kind]:Hide()
+	end
 	labelWidth = math.min(labelWidth + 10, 150)
-	local pool, hidden = 0, 0
-	for _, words in ipairs(form.groupWords) do words:Hide() end
 	for _, pill in ipairs(form.quick) do pill:Hide() end
-	form.more:Hide()
-	local lastX
+	local used = 0
 	for number, line in ipairs(lines) do
 		local top = form.quickTop + (number - 1) * ROW
-		local words = form.groupWords[line.index]
+		local words, most = form.groupWords[line.kind], CAPS[line.kind]
 		words:ClearAllPoints()
 		words:SetPoint("LEFT", page, "TOPLEFT", 0, -(top + PILL_HEIGHT / 2))
 		words:SetWidth(labelWidth - 6)
 		words:Show()
-		-- (the last line keeps room for "+N" when something is left out)
+		-- (reserve: the room kept for "+N", when something is left out)
 		local function Place(reserve)
-			local x, shown, used = labelWidth, 0, pool
-			for index = pool + 1, math.min(#form.quick, pool + #line.list) do form.quick[index]:Hide() end
+			local x, shown = labelWidth, 0
 			for index, who in ipairs(line.list) do
-				local pill = form.quick[used + 1]
-				if not pill or index > line.cap then break end
-				used = used + 1
+				local pill = form.quick[used + index]
+				if not pill or index > most then break end
 				FillPill(pill, who)
-				pill:ClearAllPoints()
-				local fits = x + pill:GetWidth() <= width - reserve
+				local fits = shown == index - 1 and x + pill:GetWidth() <= width - reserve
 				if fits then
+					pill:ClearAllPoints()
 					pill:SetPoint("TOPLEFT", page, "TOPLEFT", x, -top)
 					x = x + pill:GetWidth() + 6
 					shown = shown + 1
 				end
 				pill:SetShown(fits)
-				if not fits then break end
 			end
-			return x, shown, used
+			return x, shown
 		end
-		local x, shown, used = Place(0)
-		if number == #lines and (shown < #line.list or hidden > 0 or more > 0) then x, shown, used = Place(MORE_WIDTH) end
-		pool = used
-		hidden = hidden + #line.list - shown
-		lastX = number == #lines and x or lastX
-	end
-	local rest = hidden + more
-	if lastX and rest > 0 then
-		form.more:SetLabel("+" .. rest)
-		form.more:ClearAllPoints()
-		form.more:SetPoint("TOPLEFT", page, "TOPLEFT", lastX, -(form.quickTop + (#lines - 1) * ROW))
-		form.more:Show()
+		local _, shown = Place(0)
+		if shown < #line.list or line.left > 0 then
+			local x
+			x, shown = Place(MORE_WIDTH)
+			local more = form.mores[line.kind]
+			more:SetLabel("+" .. (#line.list - shown + line.left))
+			more:ClearAllPoints()
+			more:SetPoint("TOPLEFT", page, "TOPLEFT", x, -top)
+			more:Show()
+		end
+		used = used + shown
 	end
 end
 
@@ -842,8 +798,8 @@ function ns.DrawSend()
 	if not window then return end
 	local margin = window.margin or 20
 	local width = (window:GetWidth() or 0) - margin * 2
-	-- (the page lies under the window's heading and its tabs, a page's own foot: its height, as the window gives it)
-	local height = (window:GetHeight() or 0) - margin * 2 - (window.gameLook and 79 or 116)
+	-- (the page lies under the window's heading and its tabs, Window.lua)
+	local height = (window:GetHeight() or 0) - margin * 2 - ((window.ruleOffset or 76) + 12)
 	-- (a letter given to the game and no answer for long, the game's own question about the gold still open
 	-- perhaps: the button back to you, its answer still heard)
 	if sending and not sending.stale and GetTime() - sending.at > SEND_WAIT then
@@ -864,7 +820,7 @@ function ns.DrawSend()
 	form.attachCount:SetText(L.ATTACH_COUNT:format(#items, MAX_SEND))
 	local pad = Pad()
 	local names = {}
-	for _, item in ipairs(items) do names[#names + 1] = item.count > 1 and (item.name .. " x" .. item.count) or item.name end
+	for _, item in ipairs(items) do names[#names + 1] = item.count > 1 and (item.name .. " ×" .. item.count) or item.name end
 	form.nameList, form.help = names, pad and L.ATTACH_HINT_PAD or L.ATTACH_HINT
 	-- The gold: the note on delivery only (what you have is in the window's heading).
 	local copper = form.money:Get()
@@ -872,14 +828,15 @@ function ns.DrawSend()
 	-- "Send to Gromm" (its words, then the layout gives the button its width)
 	local name = form.name:GetText() or ""
 	local who = strtrim(name):match("^([^%-]+)") or ""
-	form.send:SetText(Skin.GlyphText("chevron", "onGold") .. " " .. (who ~= "" and L.SEND_TO_NAME:format(Cut(who, 16)) or L.SEND))
+	form.send:SetText(Skin.GlyphText("chevron", "onGold") .. " " .. (who ~= "" and L.SEND_TO_NAME:format(U.Short(who, 16)) or L.SEND))
 	form.send:Fit()
 	-- The suggestions, and the layout they give.
 	local settings = Settings()
-	local lines, more = {}, 0
-	if not (settings and settings.recipients == false) then lines, more = Groups() end
+	local wanted = not (settings and settings.recipients == false)
+	local lines = wanted and Groups() or {}
+	form.pick:SetShown(wanted)
 	Layout(width, height, #lines)
-	DrawQuick(lines, more)
+	DrawQuick(lines)
 	-- The word on the name: gold or items to a name you do not know, your own character asked to pay.
 	local guard = ns.GuardFor(name, cod and 0 or copper, cod and copper or 0, items[1] ~= nil)
 	form.guard:SetText(guard or "")
@@ -887,12 +844,12 @@ function ns.DrawSend()
 	local postage = Postage()
 	local count = #items
 	form.postageLabel:SetText(count == 0 and L.POSTAGE_BASE or count == 1 and L.POSTAGE_ONE or L.POSTAGE_ITEMS:format(count))
-	form.postage:SetText(Skin.Colorize(U.Coins(postage), postage > Money() and "bad" or "text"))
+	form.postage:SetText(Skin.Colorize(U.Coins(postage), postage > U.Money() and "bad" or "text"))
 	form.goldLabel:SetText(cod and L.COD_PAYS or L.GOLD_SENT)
 	form.goldLine:SetText(U.Coins(copper))
 	local pay = postage + (cod and 0 or copper)
 	form.totalLabel:SetText(L.YOU_PAY)
-	form.total:SetText(U.Coins(pay, Skin.COLORS[pay > Money() and "bad" or "gold"]))
+	form.total:SetText(U.Coins(pay, Skin.COLORS[pay > U.Money() and "bad" or "gold"]))
 	form.send:SetEnabled(not sending or sending.stale == true)
 	-- With a controller: the fields asked for in a question, the amount stepped.
 	for _, button in ipairs({ form.padName, form.padSubject, form.padBody, form.padMoney }) do button:SetShown(pad) end

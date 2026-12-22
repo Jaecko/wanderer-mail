@@ -28,11 +28,13 @@ local MAX_SEND = 12 -- attachments of a letter you write
 -- they make their own block. Learned in game with /wmail dump; a sender not here: a player's letter, as before.
 local LOST_SENDERS = { "lost and found" }
 
-local function Settings() return W and W.Settings and W.Settings("mail") or nil end
-local function On()
-	local settings = Settings()
-	return settings and settings.enabled and true or false
-end
+-- (an older Wanderer has no such piece: Init then only asks for a newer one)
+local kit = W and W.ExtensionKit and W.ExtensionKit("mail", L) or {}
+local Settings, On = kit.Settings, kit.On
+ns.Settings, ns.On = Settings, On
+
+ns.SOON_DAYS = 3 -- a letter leaving within this many days is said, in the warning colour
+function ns.LeavesSoon(days) return days ~= nil and days <= ns.SOON_DAYS end
 
 local function DB()
 	WandererMailDB = type(WandererMailDB) == "table" and WandererMailDB or {}
@@ -48,7 +50,6 @@ end
 -- quiet notice when one of the others has a letter leaving within a few days, once a day for each of them.
 
 local DAY = 86400
-local SOON_OTHERS = 3 -- days: a letter of another character leaving within this long is told
 
 local function Account()
 	WandererMailAccountDB = type(WandererMailAccountDB) == "table" and WandererMailAccountDB or {}
@@ -59,7 +60,7 @@ end
 
 -- What this character's mailbox holds now, read while it is open: its soonest letter worth keeping.
 local function RecordLetters()
-	local key = W.CharacterKey and W.CharacterKey()
+	local key = W.CharacterKey()
 	if not key then return end
 	local soonest, count = nil, 0
 	for index = 1, Clean(Safe(GetInboxNumItems)) or 0 do
@@ -92,7 +93,7 @@ function ns.LettersLeaving()
 		local leaves = type(entry) == "table" and tonumber(entry.leaves)
 		if not leaves or leaves <= now or not (who or key == W.CharacterKey()) then
 			letters[key] = nil
-		elseif who and leaves - now <= SOON_OTHERS * DAY then
+		elseif who and ns.LeavesSoon((leaves - now) / DAY) then
 			found[#found + 1] = { name = who.name, leaves = leaves, count = entry.count or 1, key = key }
 		end
 	end
@@ -126,14 +127,14 @@ function ns.TellLettersLeaving()
 	W.Toast(L.LEAVING_TITLE, text, { icon = "Interface\\Icons\\INV_Letter_15", kicker = L.ADDON })
 end
 
--- This character's own letter leaving within SOON_OTHERS days (as seen last time its mailbox was open), when the
+-- This character's own letter leaving within ns.SOON_DAYS days (as seen last time its mailbox was open), when the
 -- notice is wanted: its time, else nil. (The town card's mailbox line, Town.lua.)
 function ns.OwnLeaving()
 	local settings = Settings()
-	if not (type(settings) == "table" and settings.enabled and settings.leaving and W.CharacterKey) then return nil end
+	if not (type(settings) == "table" and settings.enabled and settings.leaving) then return nil end
 	local entry = Account().letters[W.CharacterKey()]
 	local leaves = type(entry) == "table" and tonumber(entry.leaves) or nil
-	if not leaves or leaves <= time() or leaves - time() > SOON_OTHERS * DAY then return nil end
+	if not leaves or leaves <= time() or not ns.LeavesSoon((leaves - time()) / DAY) then return nil end
 	return leaves
 end
 
@@ -144,12 +145,13 @@ local function LeavingLine(key)
 	local entry = Account().letters[key]
 	local leaves = type(entry) == "table" and tonumber(entry.leaves)
 	local now = time()
-	if not (leaves and leaves > now and leaves - now <= SOON_OTHERS * DAY) then return nil end
+	if not (leaves and leaves > now and ns.LeavesSoon((leaves - now) / DAY)) then return nil end
 	local count = tonumber(entry.count) or 1
 	local words = (count == 1 and L.CHARACTER_LETTER_ONE or L.CHARACTER_LETTERS):format(U.Ago(leaves - now))
 	local c = Skin.COLORS.warn
 	-- (both ways of reading it: by name, and in order)
-	return { text = words, r = c[1], g = c[2], b = c[3], words, c[1], c[2], c[3] }
+	return { text = words, r = c[1], g = c[2], b = c[3], words, c[1], c[2], c[3],
+		chip = leaves - now <= 3 * DAY and L.CHARACTER_CHIP_LETTERS or nil }
 end
 ns.LeavingLine = LeavingLine -- (tests)
 
@@ -187,14 +189,16 @@ local function IsLost(sender)
 end
 
 local function Kind(index)
-	local _, _, sender, subject, _, cod = Safe(GetInboxHeaderInfo, index)
+	local _, _, sender, subject, _, cod, _, _, _, _, _, canReply = Safe(GetInboxHeaderInfo, index)
 	if (Clean(cod) or 0) > 0 then return "cod" end
 	local invoice = Clean(Safe(rawget(_G, "GetInboxInvoiceInfo"), index))
 	if invoice == "seller" then return "sold" end
 	if invoice == "buyer" then return "won" end
 	if invoice == "seller_temp_invoice" then return "pending" end
 	subject = Clean(subject)
-	if type(subject) == "string" then
+	-- (one that can be answered and sent back is a player's, whatever its subject copies)
+	local fromPlayer = Clean(canReply) and not Clean(Safe(InboxItemCanDelete, index))
+	if type(subject) == "string" and not fromPlayer then
 		for _, known in ipairs(Patterns()) do
 			if subject:match(known[2]) then return known[1] end
 		end
@@ -227,7 +231,8 @@ local running = false
 local taken = { items = 0, refused = 0, done = 0, total = 0 } -- and start: your gold when it began
 local tries = {} -- TryKey -> times asked, during one run
 local unique = {} -- "index:slot" -> true: an item the game would not give (unique, a limit), during one run
-local only -- the letter a Shift+click takes: { index, sender, subject }
+-- the letter a Shift+click takes: { index, sender, subject, money, held } (what it still holds), shown and total (the inbox then)
+local only
 local goOn -- a take ended with letters kept on the server: { mode, shown } (the inbox as it ended), fresh once more came
 
 local pending -- the attachment asked for last ({ index, slot, letters, waits }): counted once it is gone
@@ -249,6 +254,18 @@ local function SameLetter(index, sender, subject, money, cod, held)
 	local nowSender, nowSubject, nowMoney, nowCod, nowHeld = ns.LetterStamp(index)
 	if nowSender ~= sender or nowSubject ~= subject then return false end
 	return money == nil or (nowMoney == money and nowCod == cod and nowHeld == held)
+end
+
+-- The letter taken alone, still at its place. The game deletes it once empty and the next one takes its index, a twin
+-- perhaps (two sales of the same item): fewer letters, or more in it than was left, and it is another one.
+local function IsOnly(index)
+	if not only or index ~= only.index then return false end
+	local shown, total = Letters()
+	if shown < only.shown or total < only.total then return false end
+	local sender, subject, money, _, held = ns.LetterStamp(index)
+	if sender ~= only.sender or subject ~= only.subject or held > only.held or (money ~= 0 and money ~= only.money) then return false end
+	only.money, only.held, only.shown, only.total = money, held, shown, total
+	return true
 end
 
 -- The item an auction house's letter speaks of, read in its subject ("Auction successful: Linen Cloth"), else nil.
@@ -274,7 +291,7 @@ local function Matches(mode, kind, index)
 	if mode == "lost" then return kind == "lost" end
 	if mode == "people" then return Group(index, kind) == "players" end
 	if mode == "others" then return Group(index, kind) == "others" end
-	if mode == "letter" then return only ~= nil and index == only[1] and SameLetter(index, only[2], only[3]) end
+	if mode == "letter" then return IsOnly(index) end
 	return true
 end
 -- A take of many leaves a stranger's gold in its letter (the letter taken by hand asks first: ByHand, below).
@@ -608,11 +625,13 @@ ns.StartTaking = Start -- (tests)
 local function GameTakesOnClick() return rawget(_G, "AutoLootMailItem") ~= nil or rawget(_G, "InboxFrame_OnModifiedClick") ~= nil end
 
 local function TakeLetter(index)
-	local _, _, sender, subject, _, cod = Safe(GetInboxHeaderInfo, index)
-	if (Clean(cod) or 0) > 0 then return end
-	sender, subject = Clean(sender), Clean(subject)
+	local _, _, _, cod = ns.LetterStamp(index)
+	if cod > 0 then return end
 	ns.ByHand(index, function()
-		only = { index, sender, subject }
+		if running then return Start("letter") end
+		local sender, subject, money, _, held = ns.LetterStamp(index)
+		local shown, total = Letters()
+		only = { index = index, sender = sender, subject = subject, money = money, held = held, shown = shown, total = total }
 		Start("letter")
 	end)
 end
@@ -628,13 +647,12 @@ end
 
 local function AskReturn(index)
 	if not CanReturn(index) then return end
-	local _, _, sender, subject = Safe(GetInboxHeaderInfo, index)
-	sender, subject = Clean(sender), Clean(subject)
+	local sender, subject, money, cod, held = ns.LetterStamp(index)
 	local asked = run
 	Skin.Ask(L.ASK_RETURN:format(sender or "?"), function()
 		-- (still that letter, at that place, and no take started meanwhile: one moves the letters under the index)
 		-- (nor Wanderer Mail switched off meanwhile)
-		if not On() or running or run ~= asked or not SameLetter(index, sender, subject) then return end
+		if not On() or running or run ~= asked or not SameLetter(index, sender, subject, money, cod, held) then return end
 		Safe(rawget(_G, "ReturnInboxItem"), index)
 		local letter = _G.OpenMailFrame
 		if letter and letter:IsShown() and InboxFrame and InboxFrame.openMailID == index then letter:Hide() end
@@ -684,26 +702,25 @@ function ns.TakesOn() return On() and (InWindow() or ButtonsOn()) end
 -- letters and the players', each with its own "Take these"; the gold alone; while taking, the button says how
 -- far ("Stop 12 / 40") over a thin gold bar; once done, what was taken, on the card.
 
-local CARD_WIDTH, LINE_HEIGHT, GAP = 240, 18, 8
+local LINE_HEIGHT, GAP = 18, 8
+-- (wider with a larger text)
+local function CardWidth() return math.floor(240 * math.max(1, Skin.TextScale()) + 0.5) end
 
--- A line of the card: a small icon (optional), its words on the left, its value on the right.
+-- A line of the card: the kit's, a small icon before its words (optional); its words stop at its value.
 local function Line(parent, icon)
-	local line = CreateFrame("Frame", nil, parent)
+	local line = Skin.SummaryLine(parent, nil, "", false)
+	line:ClearAllPoints()
 	line:SetHeight(LINE_HEIGHT)
-	line:EnableMouse(false)
-	local left = 0
 	if icon then
 		line.icon = line:CreateTexture(nil, "ARTWORK")
 		line.icon:SetSize(14, 14)
 		line.icon:SetPoint("LEFT")
 		line.icon:SetTexture(icon)
 		line.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		left = 20
+		line.label:SetPoint("LEFT", line, "LEFT", 20, 0)
 	end
-	line.label = Skin.Text(line, "GameTooltipTextSmall", "soft")
-	line.label:SetPoint("LEFT", line, "LEFT", left, 0)
-	line.value = Skin.Text(line, "GameTooltipTextSmall", "text")
-	line.value:SetPoint("RIGHT")
+	line.label:SetPoint("RIGHT", line.value, "LEFT", -6, 0)
+	line.label:SetWordWrap(false)
 	return line
 end
 
@@ -739,7 +756,7 @@ local function FillBlock(block, rows)
 end
 
 -- "12 · 31g 50s", "3 items".
-local function CountGold(count, gold) return gold > 0 and (count .. U.SEPARATOR .. U.Coins(gold)) or tostring(count) end
+local function CountGold(count, gold) return count .. U.SEPARATOR .. U.Coins(gold) end
 local function Items(count) return U.Plural(count, L.MSG_ITEM_ONE, L.MSG_ITEMS) end
 
 -- What the inbox holds, read now: { letters, gold, cod, soonest (days), kinds = { kind = { count, gold, items } } }.
@@ -767,10 +784,25 @@ local function Read()
 	return held
 end
 
+-- A letter going back within a day: in Wanderer's reminders too, once, whichever window is used; taken back when none
+-- does any more.
+local function RemindReturns()
+	local soonest = Read().soonest
+	if soonest and soonest < SOON then
+		if not returnsReminded and not W.HasTodo("mail-returns") then
+			returnsReminded = true
+			W.AddTodo(L.TODO_RETURNS, { key = "mail-returns" })
+		end
+	else
+		if W.HasTodo("mail-returns") then W.RemoveTodo("mail-returns") end
+		returnsReminded = false
+	end
+end
+
 local function BuildCard()
 	card = Skin.CreateWindow("WandererMailCard", "MEDIUM", MailFrame)
-	if Skin.PadWindow then Skin.PadWindow(card, { side = true }) end
-	card:SetWidth(CARD_WIDTH)
+	Skin.PadWindow(card, { side = true })
+	card:SetWidth(CardWidth())
 	card:EnableMouse(true)
 	-- Beside the mailbox, or beside the letter you read (the game opens it at the mailbox's right): never over it.
 	-- (on the left when the screen's right has no room, the game's windows never moved)
@@ -778,7 +810,7 @@ local function BuildCard()
 		local letter = _G.OpenMailFrame
 		local reading = letter and letter:IsShown()
 		local beside = reading and letter or MailFrame
-		Skin.Beside(card, beside, CARD_WIDTH, 6, card:GetHeight() or 0, { still = true, holder = reading and MailFrame or nil })
+		Skin.Beside(card, beside, CardWidth(), 6, card:GetHeight() or 0, { still = true, holder = reading and MailFrame or nil })
 	end
 	Place()
 	if _G.OpenMailFrame then
@@ -791,7 +823,7 @@ local function BuildCard()
 		_G.OpenMailFrame:HookScript("OnHide", Letter)
 	end
 	-- (the game look: the game's frame as its window's, its title in the bar)
-	if Skin.GameWindows and Skin.GameWindows() and Skin.GameFrame then Skin.GameFrame(card) end
+	if Skin.GameWindows() then Skin.GameFrame(card) end
 	local _, _, margin = Skin.Header(card, "Wanderer", L.CARD_TITLE, { settings = "ext:mail" })
 	card.margin = margin
 	-- What the inbox holds.
@@ -810,7 +842,7 @@ local function BuildCard()
 	card.players = Block(L.PLAYERS_BLOCK, function() Start("players") end, function()
 		-- (the shortcuts on the letters told here, Shift+click only where the game has none)
 		-- (a controller: the letter's own buttons on this card instead)
-		local pad = U.UsingPad and U.UsingPad()
+		local pad = U.UsingPad()
 		local hints = { L.TAKE_PLAYERS_DESC }
 		if pad or not GameTakesOnClick() then hints[#hints + 1] = pad and L.HINT_TAKE_PAD or L.HINT_TAKE end
 		hints[#hints + 1] = pad and L.HINT_RETURN_PAD or L.HINT_RETURN
@@ -827,13 +859,13 @@ local function BuildCard()
 		if index and not running then TakeLetter(index) end
 	end)
 	card.letterTake:SetHeight(26)
-	Skin.Tooltip(card.letterTake, function() return (U.UsingPad and U.UsingPad()) and L.LETTER_TAKE_DESC_PAD or L.LETTER_TAKE_DESC end, "ANCHOR_RIGHT")
+	Skin.Tooltip(card.letterTake, function() return U.UsingPad() and L.LETTER_TAKE_DESC_PAD or L.LETTER_TAKE_DESC end, "ANCHOR_RIGHT")
 	card.letterBack = Skin.Button(card.letter, L.LETTER_RETURN, function()
 		local index = ns.OpenLetter()
 		if index and not running then AskReturn(index) end
 	end)
 	card.letterBack:SetHeight(26)
-	Skin.Tooltip(card.letterBack, function() return (U.UsingPad and U.UsingPad()) and L.LETTER_RETURN_DESC_PAD or L.LETTER_RETURN_DESC end, "ANCHOR_RIGHT")
+	Skin.Tooltip(card.letterBack, function() return U.UsingPad() and L.LETTER_RETURN_DESC_PAD or L.LETTER_RETURN_DESC end, "ANCHOR_RIGHT")
 	-- The next letters the server brought, after a take that left some there.
 	card.goOn = Skin.Button(card, L.GO_ON, function() ns.GoOn() end, "main")
 	Skin.Tooltip(card.goOn, L.GO_ON_DESC, "ANCHOR_RIGHT")
@@ -852,8 +884,9 @@ end
 -- Its pieces stacked from the top, those shown only; its height to fit them.
 local function Stack(pieces)
 	local m = card.margin
+	card:SetWidth(CardWidth())
 	-- (the game look: the title in the game's bar, the first piece just under the cog: the card that much shorter)
-	local y = -(m + ((Skin.GameWindows and Skin.GameWindows()) and 8 or 40))
+	local y = -(m + (Skin.GameWindows() and 8 or 6 + math.floor(34 * math.max(1, Skin.TextScale()) + 0.5)))
 	for _, piece in ipairs(pieces) do
 		local frame, gap = piece[1], piece[2] or 4
 		frame:ClearAllPoints()
@@ -934,16 +967,8 @@ function Summarize()
 		if held.soonest and held.soonest < SOON then
 			card.returns:SetText(L.LINE_RETURNS:format(U.Ago(math.floor(held.soonest * 86400))))
 			pieces[#pieces + 1] = { card.returns, 6 }
-			-- (and in Wanderer's reminders, once)
-			if not returnsReminded and not W.HasTodo("mail-returns") then
-				returnsReminded = true
-				W.AddTodo(L.TODO_RETURNS, { key = "mail-returns" })
-			end
 		else
 			card.returns:Hide()
-			-- (none going back within a day now: the reminder taken back, when Wanderer can)
-			if W.HasTodo("mail-returns") then pcall(W.RemoveTodo, "mail-returns") end
-			returnsReminded = false
 		end
 		pieces[#pieces][2] = GAP + 4
 	else
@@ -953,18 +978,17 @@ function Summarize()
 	local kinds = held.kinds
 	local function Of(kind) return kinds[kind] or { count = 0, gold = 0, items = 0 } end
 	local auctionRows = {}
-	if Of("sold").count > 0 then auctionRows[#auctionRows + 1] = { L.AH_SOLD, CountGold(Of("sold").count, Of("sold").gold) } end
+	if Of("sold").gold > 0 then auctionRows[#auctionRows + 1] = { L.AH_SOLD, CountGold(Of("sold").count, Of("sold").gold) } end
 	if Of("back").items > 0 then auctionRows[#auctionRows + 1] = { L.AH_BACK, Items(Of("back").items) } end
 	if Of("won").items > 0 then auctionRows[#auctionRows + 1] = { L.AH_WON, Items(Of("won").items) } end
-	if Of("outbid").count > 0 then auctionRows[#auctionRows + 1] = { L.AH_OUTBID, CountGold(Of("outbid").count, Of("outbid").gold) } end
-	-- ("3 letters · 2g · 4 items")
+	if Of("outbid").gold > 0 then auctionRows[#auctionRows + 1] = { L.AH_OUTBID, CountGold(Of("outbid").count, Of("outbid").gold) } end
+	-- ("3 letters   2g", then "4 items"; nothing when they hold nothing any more)
 	local function KindRows(kind)
 		local sum = Of(kind)
-		if sum.count == 0 then return {} end
-		local words = { U.Plural(sum.count, L.SUM_LETTER_ONE, L.SUM_LETTERS) }
-		if sum.gold > 0 then words[#words + 1] = U.Coins(sum.gold) end
-		if sum.items > 0 then words[#words + 1] = Items(sum.items) end
-		return { { table.concat(words, U.SEPARATOR), "" } }
+		if sum.gold == 0 and sum.items == 0 then return {} end
+		local rows = { { U.Plural(sum.count, L.SUM_LETTER_ONE, L.SUM_LETTERS), sum.gold > 0 and U.Coins(sum.gold) or "" } }
+		if sum.items > 0 then rows[#rows + 1] = { Items(sum.items), "" } end
+		return rows
 	end
 	-- (the take buttons only on the inbox, not while you write a letter; a take under way keeps its button)
 	local inbox = InboxFrame == nil or InboxFrame:IsVisible() or (running and true or false)
@@ -1047,14 +1071,14 @@ local function Short(name)
 	return Fold(name:match("^([^%-]+)") or name)
 end
 
--- Your friends of the game: { { name, class } } (the class as the game words it: no colour).
+-- Your friends of the game: { { name } }.
 local function Friends()
 	local list = {}
 	local friends = C_FriendList or {}
 	for index = 1, Clean(Safe(friends.GetNumFriends)) or 0 do
 		local info = Safe(friends.GetFriendInfoByIndex, index)
 		local name = type(info) == "table" and Clean(info.name)
-		if type(name) == "string" and name ~= "" then list[#list + 1] = { name = name, online = Clean(info.connected) and true or false } end
+		if type(name) == "string" and name ~= "" then list[#list + 1] = { name = name } end
 	end
 	return list
 end
@@ -1069,43 +1093,56 @@ local function Guild()
 	return list
 end
 
--- Your other characters of this realm and side, the players written to lately, your friends, then your guild's
--- members online. Then how many more there were (none left out unsaid).
+-- Who to write to, by kind ("recent": the players written to lately, "mine": your other characters of this realm and
+-- side, "friends", "guild": its members online), in the order they are offered, each name once (one of yours stays
+-- yours). MAX_CHIPS at most, every kind with its share; then how many more there were, in all and by kind.
+local KINDS = { "recent", "mine", "friends", "guild" }
 local function Recipients()
-	local list, seen, more = {}, {}, 0
+	local by, seen = { recent = {}, mine = {}, friends = {}, guild = {} }, {}
 	local realm = Clean(Safe(GetRealmName))
 	local faction = Clean(Safe(UnitFactionGroup, "player"))
 	local me = Short(Clean(Safe(UnitName, "player")))
-	local function Add(entry)
+	local function Add(kind, entry)
 		local short = Short(entry.name)
 		if seen[short] or short == me or short == "" then return end
 		seen[short] = true
-		if #list >= MAX_CHIPS then
-			more = more + 1
-			return
-		end
-		list[#list + 1] = entry
+		entry.kind = kind
+		by[kind][#by[kind] + 1] = entry
 	end
 	for _, who in ipairs(W.Characters(true)) do
 		if who.realm == realm and (not faction or who.faction == faction) then
-			Add({ name = who.name, tip = L.ALT_TIP:format(who.level or 0), class = who.class, mine = true })
+			Add("mine", { name = who.name, tip = L.ALT_TIP:format(who.level or 0), class = who.class, mine = true })
 		end
 	end
 	for _, name in ipairs(DB().recent) do
-		Add({ name = name, label = name:match("^([^%-]+)") or name, tip = L.RECENT_TIP })
+		Add("recent", { name = name, label = name:match("^([^%-]+)") or name, tip = L.RECENT_TIP })
 	end
 	for _, friend in ipairs(Friends()) do
-		Add({ name = friend.name, label = friend.name:match("^([^%-]+)"), tip = L.FRIEND_TIP })
+		Add("friends", { name = friend.name, label = friend.name:match("^([^%-]+)"), tip = L.FRIEND_TIP })
 	end
 	for _, member in ipairs(Guild()) do
 		if member.online then
 			-- (with Wanderer Guilds: "Alt of Kaelis" under the word)
 			local guild = rawget(_G, "WandererGuilds")
 			local main = guild and guild.MainLine and guild.MainLine(member.name)
-			Add({ name = member.name, label = member.name:match("^([^%-]+)"), tip = main and (L.GUILD_TIP .. "\n" .. main) or L.GUILD_TIP, class = member.class })
+			Add("guild", { name = member.name, label = member.name:match("^([^%-]+)"), tip = main and (L.GUILD_TIP .. "\n" .. main) or L.GUILD_TIP, class = member.class })
 		end
 	end
-	return list, more
+	-- (an equal share each, the places a kind leaves free given to the next ones)
+	local share, room, free = {}, math.floor(MAX_CHIPS / #KINDS), MAX_CHIPS
+	for _, kind in ipairs(KINDS) do
+		share[kind] = math.min(room, #by[kind])
+		free = free - share[kind]
+	end
+	local list, more, left = {}, 0, {}
+	for _, kind in ipairs(KINDS) do
+		local extra = math.min(free, #by[kind] - share[kind])
+		free = free - extra
+		for index = 1, share[kind] + extra do list[#list + 1] = by[kind][index] end
+		left[kind] = #by[kind] - share[kind] - extra
+		more = more + left[kind]
+	end
+	return list, more, left
 end
 ns.Recipients = Recipients
 
@@ -1191,7 +1228,6 @@ local function AskLists()
 	local friends = C_FriendList and C_FriendList.ShowFriends
 	if friends then pcall(friends) end
 end
-ns.AskLists = AskLists
 
 -- A list of yours the game has not given yet (the guild's roster, the friends): the lists are asked for again.
 local function ListsMissing()
@@ -1240,13 +1276,12 @@ end
 -- sender; anything else done at once. go() runs only while the letter is still the one asked about.
 function ns.ByHand(index, go)
 	if not ns.StrangerOf(index) then return go() end
-	local _, _, sender, subject, money = Safe(GetInboxHeaderInfo, index)
-	sender, subject, money = Clean(sender), Clean(subject), Clean(money) or 0
+	local sender, subject, money, cod, held = ns.LetterStamp(index)
 	local always = false
 	local check = { label = L.ASK_STRANGER_ALWAYS:format(sender or "?"), get = function() return always end,
 		set = function(on) always = on and true or false end }
 	Skin.Ask(L.ASK_STRANGER:format(sender or "?", U.Coins(money)), function()
-		if not On() or not SameLetter(index, sender, subject) then return end
+		if not On() or not SameLetter(index, sender, subject, money, cod, held) then return end
 		if always and sender then Accept(sender) end
 		go()
 	end, { check = check })
@@ -1266,6 +1301,7 @@ local function Carried()
 	end
 	return cod and 0 or copper, cod and copper or 0, items
 end
+ns.Carried = Carried
 
 -- The guard's word for a letter to name carrying gold, an amount to pay on delivery and items (true), or nil.
 function ns.GuardFor(name, gold, cod, items)
@@ -1300,20 +1336,22 @@ local function Pick(name)
 	box:SetText(name)
 	local subject = _G.SendMailSubjectEditBox
 	-- (a subject is written with a keyboard: the controller keeps its own navigation)
-	if subject and subject.SetFocus and not (U.UsingPad and U.UsingPad()) then Safe(subject.SetFocus, subject) end
+	if subject and subject.SetFocus and not U.UsingPad() then Safe(subject.SetFocus, subject) end
 end
 
 -- The list of who to write to, as Postal and ElvUI offer it: a small arrow at the end of the name's field opens a
--- clear list beside it (your characters in their class colour with their level, then the players written to
--- lately); a click writes the name (pick(name): in Wanderer's mailbox, its own field), the field stays yours to
+-- clear list beside it (each name with what it is to you on its right, your characters and guild in their class
+-- colour); a click writes the name (pick(name): in Wanderer's mailbox, its own field), the field stays yours to
 -- type in.
+local KIND_WORDS = { recent = "SEND_RECENT", mine = "SEND_MINE", friends = "SEND_FRIENDS", guild = "SEND_GUILD" }
+ns.RECIPIENT_KINDS, ns.RECIPIENT_WORDS = KINDS, KIND_WORDS
 local function OpenRecipients(owner, pick)
 	local rows = {}
 	local list, more = Recipients()
 	for _, who in ipairs(list) do
 		local r, g, b = U.ClassRGB(who.class, "gold")
 		local text = who.class and (U.ColorCode(r, g, b) .. (who.label or who.name) .. "|r") or (who.label or who.name)
-		rows[#rows + 1] = { text = text, hint = who.tip, glyph = who.mine and "chevron" or nil,
+		rows[#rows + 1] = { text = text, hint = who.tip, glyph = who.mine and "chevron" or nil, right = L[KIND_WORDS[who.kind]],
 			onClick = function() (pick or Pick)(who.name) end }
 	end
 	if not rows[1] then return end
@@ -1354,7 +1392,7 @@ function ns.LetterFate(index, withDays)
 	if withDays then words = U.Ago(math.floor(daysLeft * DAY)) .. U.SEPARATOR .. words end
 	local items = Clean(hasItem)
 	local holds = (Clean(money) or 0) > 0 or (items ~= nil and items ~= false and items ~= 0)
-	return words, (holds and daysLeft < SOON_OTHERS) and "bad" or "muted" -- (gold or items about to go: in red)
+	return words, (holds and ns.LeavesSoon(daysLeft)) and "bad" or "muted" -- (gold or items about to go: in red)
 end
 
 local function MarkLetters()
@@ -1473,8 +1511,8 @@ end
 
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
-	-- (built on Wanderer's API 15: an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 36 then return W.Print(L.NEEDS_WANDERER) end -- (36: the kit's loading screen and figures)
+	-- (an older Wanderer is only asked to update, nothing of it is called)
+	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end -- (38: an item found by its name, Skin.Scroller, U.Hear...)
 	W.RegisterExtension({
 		key = "mail",
 		addon = ADDON,
@@ -1489,14 +1527,12 @@ function ns.Init()
 		options = function(o)
 			local enabled = o.Checkbox("mail", "enabled", L.ENABLE, L.ENABLE_DESC, ns.Refresh)
 			local on = o.IsOn("mail", "enabled")
-			-- (Wanderer's mailbox, Window.lua; an older Wanderer has the card only)
-			if ns.WindowWanted then
-				ns.WindowWanted()
-				o.Under(o.Checkbox("mail", "window", L.WINDOW_SETTING, L.WINDOW_SETTING_DESC, function()
-					if ns.WindowSettingChanged then ns.WindowSettingChanged() end
-					ns.Refresh()
-				end), enabled, on)
-			end
+			-- (Wanderer's mailbox, Window.lua; asked first: it puts the old form of the setting right)
+			ns.WindowWanted()
+			o.Under(o.Checkbox("mail", "window", L.WINDOW_SETTING, L.WINDOW_SETTING_DESC, function()
+				ns.WindowSettingChanged()
+				ns.Refresh()
+			end), enabled, on)
 			o.Under(o.Checkbox("mail", "summary", L.SUMMARY, L.SUMMARY_DESC, ns.Refresh), enabled, on)
 			o.Under(o.Checkbox("mail", "buttons", L.BUTTONS, L.BUTTONS_DESC, ns.Refresh), enabled, on)
 			o.Under(o.Checkbox("mail", "soonestFirst", L.SOONEST, L.SOONEST_DESC), enabled, on)
@@ -1518,39 +1554,42 @@ function ns.Init()
 	-- A recipient is remembered once the game has taken the letter (a name it refuses is not).
 	local lastRecipient
 	hooksecurefunc("SendMail", function(name) lastRecipient = Clean(name) end)
+	-- (what you put on sale: its name kept, the letter of the sale only gives that and shows the item by it)
+	local house = rawget(_G, "C_AuctionHouse")
+	for _, post in ipairs({ "PostItem", "PostCommodity" }) do
+		if type(house) == "table" and type(house[post]) == "function" then
+			hooksecurefunc(house, post, function(place)
+				local id = tonumber(Clean(Safe(C_Item and C_Item.GetItemID, place)))
+				if id then U.ItemLabel(id) end
+			end)
+		end
+	end
 	-- (the bags, the inbox and the error lines heard only while the mailbox is open)
 	local events = CreateFrame("Frame")
 	local AT_MAILBOX = { "MAIL_INBOX_UPDATE", "BAG_UPDATE_DELAYED", "UI_ERROR_MESSAGE", "GUILD_ROSTER_UPDATE",
-		"FRIENDLIST_UPDATE" }
-	local function AtMailbox(on)
-		for _, event in ipairs(AT_MAILBOX) do
-			pcall(on and events.RegisterEvent or events.UnregisterEvent, events, event)
-		end
-	end
-	for _, event in ipairs({ "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS" }) do
-		pcall(events.RegisterEvent, events, event)
-	end
+		"FRIENDLIST_UPDATE", "GET_ITEM_INFO_RECEIVED" }
+	U.Hear(events, { "MAIL_SHOW", "MAIL_CLOSED", "MAIL_SEND_SUCCESS" })
 	-- (the inbox and the bags speak many times at once: the card drawn again once, a moment after)
-	local refreshSoon = U.Debounce(0.1, ns.Refresh)
+	-- (ns.Refresh looked up when it runs: Window.lua adds its own to it)
+	local refreshSoon = U.Debounce(0.1, function() ns.Refresh() end)
 	-- (the inbox read once for a burst of updates; a mailbox closing at once is read right away)
 	local recordPending = false
-	local recordSoon = U.Debounce(0.3, function()
+	local function Record()
 		if not recordPending then return end
 		recordPending = false
 		RecordLetters()
-	end)
+		RemindReturns()
+	end
+	local recordSoon = U.Debounce(0.3, Record)
 	events:SetScript("OnEvent", function(_, event, _, message)
 		if event == "MAIL_CLOSED" then
-			if recordPending then
-				recordPending = false
-				RecordLetters()
-			end
-			AtMailbox(false)
+			Record()
+			U.Hear(events, AT_MAILBOX, false)
 			goOn = nil
 			return Finish()
 		end
 		if event == "MAIL_SHOW" then
-			AtMailbox(true)
+			U.Hear(events, AT_MAILBOX)
 			chipsAt = nil -- (the recipients looked at again for this visit)
 			-- (the guild's roster and the friends asked for: the game gives none until something asks, and they are known names)
 			if On() then
@@ -1577,7 +1616,8 @@ function ns.Init()
 			recordPending = true
 			recordSoon()
 		end
-		if event == "MAIL_INBOX_UPDATE" or event == "BAG_UPDATE_DELAYED" then return refreshSoon() end
+		-- (an item the game had not named yet: named now)
+		if event == "MAIL_INBOX_UPDATE" or event == "BAG_UPDATE_DELAYED" or event == "GET_ITEM_INFO_RECEIVED" then return refreshSoon() end
 		ns.Refresh()
 	end)
 	-- Wanderer's town card: its mailbox line (Town.lua).

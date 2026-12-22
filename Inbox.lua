@@ -30,6 +30,7 @@ local COD_ICON = "Interface\\Icons\\INV_Misc_Note_02"
 local COIN_ICON = "Interface\\Icons\\INV_Misc_Coin_01"
 local LETTER_ICON = "Interface\\Icons\\INV_Letter_15"
 local AUCTION_ICON = "Interface\\Icons\\INV_Hammer_20"
+local SOLD_ICON = "Interface\\Icons\\INV_Misc_Coin_02"
 
 -- One letter as the window reads it (its words, what it holds, what it is), without opening it.
 function ns.ReadLetter(index)
@@ -55,10 +56,11 @@ function ns.ReadLetter(index)
 	letter.group = ns.LetterGroup(index, letter.kind)
 	letter.canDelete = Clean(Safe(InboxItemCanDelete, index)) and true or false
 	-- (who a player is to you: your character, a friend, of your guild...; his class when a list gives it)
-	if letter.group == "players" and ns.SenderInfo then letter.how, letter.class = ns.SenderInfo(letter.sender) end
-	-- (gold from a name you do not know: left by a take of many, marked in the list; not while your lists are still to come)
-	letter.stranger = ns.StrangerOf(index, letter.kind)
-	if letter.stranger == "waiting" then letter.stranger = nil end
+	if letter.group == "players" then letter.how, letter.class = ns.SenderInfo(letter.sender) end
+	-- (gold from a name you do not know: left whole by a take of many, marked in the list; left too, but not marked, while
+	-- your lists are still to come)
+	local stranger = ns.StrangerOf(index, letter.kind)
+	letter.stranger, letter.left = stranger == "stranger" and stranger or nil, stranger ~= nil
 	-- Its icon: to pay on delivery (a receipt), its first item, its gold, a package, its paper.
 	local first = letter.items[1]
 	if letter.cod > 0 then
@@ -70,14 +72,19 @@ function ns.ReadLetter(index)
 	else
 		letter.icon = Clean(packageIcon) or Clean(stationery) or LETTER_ICON
 	end
-	-- What it is called in the list: the sender, or for the auction house what happened ("Sold: Linen x20").
+	-- What it is called in the list: the sender, or for the auction house what happened ("Sold: Linen ×20").
 	letter.title = letter.sender or (UNKNOWN or "?")
 	local words = ({ sold = L.ROW_SOLD, won = L.ROW_WON, back = L.ROW_BACK, outbid = L.ROW_OUTBID, pending = L.ROW_PENDING })[letter.kind]
 	if words then
 		local _, item, who, _, _, _, _, _, _, _, count = Safe(rawget(_G, "GetInboxInvoiceInfo"), index)
 		item, count, who = Clean(item), tonumber(Clean(count)), Clean(who)
 		item = item or ns.SubjectItem(letter.subject) or (first and first.name)
-		if item and count and count > 1 then item = item .. " x" .. count end
+		-- (its picture: the item itself, held or known by its name; else what happened: coins for a sale, the hammer)
+		local id = first and first.id or U.ItemIDByName(item)
+		letter.picture = first and first.icon or (id and U.ItemIcon(id)) or nil
+		letter.pictureQuality = first and first.quality or (id and U.ItemQuality(id)) or nil
+		if not letter.picture then letter.picture = (letter.kind == "sold" or letter.kind == "pending") and SOLD_ICON or AUCTION_ICON end
+		if item and count and count > 1 then item = item .. " ×" .. count end
 		if item then letter.title = words:format(item) end
 		-- (the other side of the sale, said under it)
 		if type(who) == "string" and who ~= "" then
@@ -99,10 +106,10 @@ end
 local function Holds(letter) return letter.money > 0 or letter.items[1] ~= nil end
 
 -- Letters about to leave with something inside.
-local function Soon(letter) return Holds(letter) and letter.days ~= nil and letter.days <= ns.SOON_DAYS end
+local function Soon(letter) return Holds(letter) and ns.LeavesSoon(letter.days) end
 
 -- What the inbox holds, for the tiles: gold, items, the amounts to pay on delivery (and in how many letters), the
--- letters with something inside about to leave, the next of them ({ days, fate, who }).
+-- letters with something inside about to leave, the next of them ({ days, who }).
 function ns.Holdings(letters)
 	local held = { gold = 0, items = 0, cod = 0, goldLetters = 0, codLetters = 0, soon = 0 }
 	for _, letter in ipairs(letters or ns.InboxLetters()) do
@@ -114,20 +121,20 @@ function ns.Holdings(letters)
 		if Soon(letter) then
 			held.soon = held.soon + 1
 			if not held.leaving or letter.days < held.leaving.days then
-				held.leaving = { days = letter.days, fate = (ns.LetterFate(letter.index)), who = letter.title }
+				held.leaving = { days = letter.days, who = letter.title }
 			end
 		end
 	end
 	return held
 end
 
--- What a take brings (gold, items), as Mail.lua's take picks the letters: never one to pay on delivery nor a game
--- master's, a stranger's gold left in its letter. group: only the letters of that group.
+-- What a take brings (gold, items), as Mail.lua's take picks the letters: never one to pay on delivery, a game master's,
+-- nor one with a stranger's gold. group: only the letters of that group.
 local function Takes(letters, group)
 	local gold, items = 0, 0
 	for _, letter in ipairs(letters) do
-		if letter.cod == 0 and not letter.gm and (not group or letter.group == group) then
-			if not letter.stranger then gold = gold + letter.money end
+		if letter.cod == 0 and not letter.gm and not letter.left and (not group or letter.group == group) then
+			gold = gold + letter.money
 			items = items + #letter.items
 		end
 	end
@@ -152,7 +159,8 @@ function ns.RelationOf(letter)
 	return nil
 end
 
--- A round picture: the auction house's hammer, the post's paper, or a player's initial in his class's colour.
+-- A round picture in a thin ring: the item an auction house's letter is about (the ring in its quality's colour), the
+-- post's paper, or a player's initial in his class's colour.
 -- av:Set(letter).
 function ns.Avatar(parent, size)
 	local av = CreateFrame("Frame", nil, parent)
@@ -161,23 +169,24 @@ function ns.Avatar(parent, size)
 	av.ground:SetAllPoints()
 	-- (cut round when the game can; else a square)
 	Skin.RoundMask(av, av.ground)
-	av.icon = av:CreateTexture(nil, "ARTWORK")
-	av.icon:SetSize(math.floor(size * 0.55), math.floor(size * 0.55))
+	av.icon = Skin.RoundPortrait(av, size - 3)
 	av.icon:SetPoint("CENTER")
 	av.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	av.initial = Skin.Text(av, size >= 40 and "GameFontNormalLarge" or "GameTooltipHeaderText", "text")
+	av.initial = Skin.Text(av, size >= 40 and "GameFontNormalLarge" or size < 24 and "GameTooltipTextSmall" or "GameTooltipHeaderText", "text")
 	av.initial:SetPoint("CENTER")
 	function av:Set(letter)
 		local group = letter and letter.group
 		self.icon:SetShown(group ~= "players")
+		self.icon.ring:SetShown(group ~= "players" and self.icon.ringShown)
+		self.icon.ring:SetVertexColor(Skin.RGB("gold", 0.5))
+		self.ground:SetShown(group == "players")
 		self.initial:SetShown(group == "players")
 		if group == "auction" then
-			self.ground:SetColorTexture(Skin.RGB("gold", 0.22))
-			self.icon:SetTexture(AUCTION_ICON)
+			self.icon:SetTexture(letter.picture or AUCTION_ICON)
+			local quality = letter.pictureQuality
+			if quality and quality > 1 then self.icon.ring:SetVertexColor(U.QualityColor(quality)) end
 		elseif group == "players" then
-			local name = letter.sender or "?"
-			local first = name:match("^[%z\1-\127\194-\244][\128-\191]*") or "?"
-			self.initial:SetText(U.Upper(first))
+			self.initial:SetText(U.Initial(letter.sender))
 			if letter.class and U.ClassColor(letter.class) then
 				local r, g, b = U.ClassRGB(letter.class)
 				self.ground:SetColorTexture(r * 0.3, g * 0.3, b * 0.3, 1)
@@ -187,11 +196,20 @@ function ns.Avatar(parent, size)
 				self.initial:SetTextColor(Skin.RGB("soft"))
 			end
 		else
-			self.ground:SetColorTexture(1, 1, 1, 0.09)
 			self.icon:SetTexture(LETTER_ICON)
 		end
 	end
 	return av
+end
+
+-- What every square of an item has on its icon, a letter's and the one you write: its count, and its light under the
+-- mouse (on the icon: a frame of its own, above what the square draws).
+function ns.DressSquare(square)
+	square.count = Skin.GameWindows() and square.icon:CreateFontString(nil, "OVERLAY", "NumberFontNormal") or Skin.Text(square.icon, "GameTooltipTextSmall", "text")
+	square.count:SetPoint("BOTTOMRIGHT", square.icon, "BOTTOMRIGHT", -3, 3)
+	square.hover = Skin.IconHover(square.icon:CreateTexture(nil, "OVERLAY"))
+	square.hover:SetAllPoints()
+	square.hover:Hide()
 end
 
 -- The groups, in order: their title and the take that empties them.
@@ -246,7 +264,7 @@ local function LetterTip(letter)
 		lines[#lines + 1] = { L.TIP_ATTACHED, Skin.RGB("label") }
 		for _, item in ipairs(letter.items) do
 			local r, g, b = U.QualityColor(item.quality or 1)
-			lines[#lines + 1] = { item.count > 1 and (item.name .. " x" .. item.count) or item.name, r, g, b }
+			lines[#lines + 1] = { item.count > 1 and (item.name .. " ×" .. item.count) or item.name, r, g, b }
 		end
 	end
 	if letter.money > 0 then lines[#lines + 1] = { L.TIP_GOLD:format(U.Coins(letter.money)), Skin.RGB("good") } end
@@ -294,7 +312,8 @@ local function Dress(row)
 	end, function(self)
 		return ({ auction = L.TAKE_AUCTION_DESC, people = L.TAKE_PEOPLE_DESC, others = L.TAKE_OTHERS_DESC })[self.mode]
 	end, 20)
-	row.take:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+	-- (on the line of the group's words, at the row's bottom)
+	row.take:SetPoint("RIGHT", row, "BOTTOMRIGHT", -8, math.max(11, 4 + U.Measure(row.header, "GetStringHeight", 11) / 2))
 	-- Hovered: the letter's tooltip (who, what it holds, when it leaves).
 	row:SetScript("OnEnter", function(self)
 		local entry = self.entry
@@ -345,18 +364,14 @@ local function DrawRow(row, entry)
 		end
 	end
 	-- Its days: quiet, in the warning colour (a chip) when the letter leaves soon.
-	local soon = letter.days ~= nil and letter.days <= ns.SOON_DAYS
+	local soon = ns.LeavesSoon(letter.days)
 	local days = letter.days and U.Ago(math.floor(letter.days * 86400)) or ""
 	row.when:SetText(soon and "" or Skin.Colorize(days, "muted"))
 	row.when:ClearAllPoints()
 	row.when:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 8)
 	row.soon:ClearAllPoints()
 	row.soon:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -8, 5)
-	row.soon:Set(soon and days or nil, "gold")
-	if soon then
-		row.soon.text:SetTextColor(Skin.RGB("warn"))
-		row.soon.ground:SetColorTexture(Skin.RGB("warn", 0.14))
-	end
+	row.soon:Set(soon and days or nil, "warn")
 	-- (the name over the subject; the name stops before its chips, the subject before its days)
 	local relation = ns.RelationOf(letter)
 	row.name:SetText(letter.title .. (relation and (U.SEPARATOR .. Skin.Colorize(relation, "muted")) or ""))
@@ -372,7 +387,7 @@ local function DrawRow(row, entry)
 	else
 		row.subject:SetPoint("BOTTOMLEFT", row.avatar, "BOTTOMRIGHT", 10, -1)
 	end
-	row.subject:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -(soon and row.soon:GetWidth() or 40) - 18, 8)
+	row.subject:SetPoint("BOTTOMRIGHT", soon and row.soon or row.when, "BOTTOMLEFT", -8, soon and 3 or 0)
 	-- (the auction house's: who bought or sold under what happened; else the subject)
 	row.subject:SetText((letter.group == "auction" and (letter.counterpart or letter.sender or letter.subject)) or letter.subject or "")
 end
@@ -381,7 +396,7 @@ local entries = {}
 local function DrawList()
 	if not list then return end
 	local offset = list:Clamp(#entries)
-	local chosen = ns.ChosenIndex and ns.ChosenIndex()
+	local chosen = ns.ChosenIndex()
 	for index, row in ipairs(list.rows) do
 		local entry = entries[offset + index]
 		row:Fill(entry, entry ~= nil and entry.letter ~= nil and entry.letter.index == chosen)
@@ -444,9 +459,9 @@ local function DrawTiles(held, free, waiting)
 	tiles.gold.tileTitle, tiles.items.tileTitle, tiles.cod.tileTitle, tiles.soon.tileTitle = L.TILE_GOLD, L.TILE_ITEMS, L.TILE_COD, L.TILE_SOON
 	tiles.soon.leaving = held.leaving
 	-- (as tall as the tallest: its words may wrap at a narrow width)
-	local need = 0
-	for _, key in ipairs(TILES) do need = math.max(need, tiles[key]:Need()) end
-	return math.ceil(need)
+	local row = {}
+	for index, key in ipairs(TILES) do row[index] = tiles[key] end
+	return Skin.StatRow(row)
 end
 
 -- A pill's look: chosen in gold, else quiet.
@@ -486,14 +501,14 @@ local function DrawFoot()
 	foot.hint:ClearAllPoints()
 	foot.hint:SetPoint("LEFT", foot, "LEFT", 0, -2)
 	foot.hint:SetPoint("RIGHT", offer and foot.goOn or foot.gold, "LEFT", -12, 0)
-	-- (what a take did, for a while; else the shortcuts on the letters)
-	local said = ns.saidText
+	-- (what a take did, for a while; else the letters the post keeps beyond those shown; else the shortcuts on them)
+	local shown, total = ns.Letters()
+	local said = ns.saidText or total > shown and U.Plural(total - shown, L.SUM_MORE_ONE, L.SUM_MORE)
 	if said then
 		foot.hint:SetText(said)
 		foot.hint:SetTextColor(Skin.RGB("soft"))
 	else
-		local pad = U.UsingPad and U.UsingPad()
-		foot.hint:SetText(pad and L.HINT_INBOX_PAD or L.HINT_INBOX)
+		foot.hint:SetText(U.UsingPad() and L.HINT_INBOX_PAD or L.HINT_INBOX)
 		foot.hint:SetTextColor(Skin.RGB("muted"))
 	end
 	-- How far, under the button taking.
@@ -501,11 +516,11 @@ local function DrawFoot()
 	local under = running == "all" and foot.all or running == "gold" and foot.gold or nil
 	foot.bar:SetShown(under ~= nil)
 	if under then
-		local done, total = ns.Progress()
+		local done, all = ns.Progress()
 		foot.bar:ClearAllPoints()
 		foot.bar:SetPoint("TOPLEFT", under, "BOTTOMLEFT", 0, -3)
 		foot.bar:SetPoint("TOPRIGHT", under, "BOTTOMRIGHT", 0, -3)
-		foot.bar:Set(total > 0 and done / total or 0)
+		foot.bar:Set(all > 0 and done / all or 0)
 	end
 	-- (nothing to take: the buttons wait)
 	if not running and ns.Pieces("all") == 0 then foot.all:SetEnabled(false) end
@@ -609,13 +624,13 @@ function ns.BuildInbox(frame)
 		page.letter:ClearAllPoints()
 		page.letter:SetPoint("TOPLEFT", page, "TOPLEFT", listWidth + GAP, -top)
 		page.letter:SetSize(width - listWidth - GAP, body)
-		if page.letter.Fit then page.letter:Fit() end
+		page.letter:Fit()
 	end
 end
 
 function ns.DrawInbox()
 	if not page then return end
-	if ns.ResolveChosen then ns.ResolveChosen() end
+	ns.ResolveChosen()
 	letters = ns.InboxLetters()
 	entries = Entries(letters)
 	-- The tiles and the pills first (their words decide their heights), the page laid again when those changed.
@@ -634,5 +649,5 @@ function ns.DrawInbox()
 	end
 	DrawList()
 	DrawFoot()
-	if ns.DrawLetter then ns.DrawLetter(letters[ns.ChosenIndex() or 0]) end
+	ns.DrawLetter(letters[ns.ChosenIndex() or 0])
 end
