@@ -222,12 +222,8 @@ end
 local AT_MAILBOX = { "MAIL_INBOX_UPDATE", "MAIL_SEND_INFO_UPDATE", "MAIL_SEND_SUCCESS", "MAIL_FAILED", "PLAYER_MONEY",
 	"BAG_UPDATE_DELAYED", "UI_ERROR_MESSAGE", "CLOSE_INBOX_ITEM" }
 
--- (Init only, once Wanderer's check has passed; an older core keeps the card alone)
+-- (Init only, once Wanderer's check has passed)
 function ns.InitWindow()
-	if (W.API or 1) < 21 or not (Skin.Tabs and Skin.Table and Skin.AsideGameWindow and Skin.Sounds) then
-		ns.WindowWanted, ns.WindowInUse = nil, nil
-		return
-	end
 	drawSoon = U.Debounce(0.1, Draw)
 	-- (the game's window kept off-screen, not tucked: Mail.lua reads InboxFrame/SendMailFrame:IsVisible() and polls
 	-- SendMailFrame's OnUpdate (the guard line, the chips, the letters' marks), none of which exists under a hidden parent;

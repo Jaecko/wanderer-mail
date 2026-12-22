@@ -773,18 +773,12 @@ local function BuildCard()
 	card:SetWidth(CARD_WIDTH)
 	card:EnableMouse(true)
 	-- Beside the mailbox, or beside the letter you read (the game opens it at the mailbox's right): never over it.
-	-- (Wanderer's placing from its API 21: on the left when the screen's right has no room, the game's windows
-	-- never moved)
+	-- (on the left when the screen's right has no room, the game's windows never moved)
 	local function Place()
 		local letter = _G.OpenMailFrame
 		local reading = letter and letter:IsShown()
 		local beside = reading and letter or MailFrame
-		if (W.API or 1) >= 21 and Skin.Beside then
-			Skin.Beside(card, beside, CARD_WIDTH, 6, card:GetHeight() or 0, { still = true, holder = reading and MailFrame or nil })
-			return
-		end
-		card:ClearAllPoints()
-		card:SetPoint("TOPLEFT", beside, "TOPRIGHT", 6, 0)
+		Skin.Beside(card, beside, CARD_WIDTH, 6, card:GetHeight() or 0, { still = true, holder = reading and MailFrame or nil })
 	end
 	Place()
 	if _G.OpenMailFrame then

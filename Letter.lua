@@ -14,12 +14,7 @@ local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
 -- (a modified click on an item, the game's way: Wanderer's from its API 22, else the agreed fallback)
-local ItemClick = rawget(U, "ItemClick") or function(link)
-	if link and IsModifiedClick() and HandleModifiedItemClick then
-		HandleModifiedItemClick(link)
-		return true
-	end
-end
+local ItemClick = U.ItemClick
 
 local PAD = 14 -- the card's inner margin
 local ICON, TILE, TILE_GAP = 40, 48, 8 -- what the letter holds: the icon, a tile's height, the gap between tiles
@@ -241,6 +236,13 @@ local function SheetLink(letter, invoice)
 	return known and known.link or nil
 end
 
+-- Wanderer Auction, there and switched on (its item sheet opens), else nil.
+local function Auction()
+	local auction = rawget(_G, "WandererAuction")
+	if type(auction) ~= "table" or type(auction.ShowItemSheet) ~= "function" then return nil end
+	return (type(auction.IsOn) ~= "function" or auction.IsOn()) and auction or nil
+end
+
 function ns.BuildLetter(frame)
 	pane = frame
 	pane.squares = {}
@@ -347,8 +349,8 @@ function ns.BuildLetter(frame)
 	pane.actions = {
 		{ key = "sheet", button = Skin.SmallButton(pane, L.ITEM_SHEET, Act(function(letter)
 			local link = SheetLink(letter, chosen and chosen.invoice)
-			local auction = rawget(_G, "WandererAuction")
-			if link and auction and auction.ShowItemSheet then auction.ShowItemSheet(link) end
+			local auction = Auction()
+			if link and auction then auction.ShowItemSheet(link) end
 		end), L.ITEM_SHEET_DESC, SECOND) },
 		{ key = "reply", button = Skin.SmallButton(pane, Skin.GlyphText("pencil", "label") .. " " .. L.REPLY,
 			Act(function(letter) ns.Reply(letter.sender, letter.subject) end), L.REPLY_DESC, SECOND) },
@@ -478,8 +480,7 @@ function ns.DrawLetter(known)
 	pane.take:SetEnabled(not running or running == "letter")
 	local me = Me()
 	local shown = {
-		sheet = rawget(_G, "WandererAuction") ~= nil and rawget(_G, "WandererAuction").ShowItemSheet ~= nil
-			and chosen.invoice ~= nil and SheetLink(letter, chosen.invoice) ~= nil,
+		sheet = Auction() ~= nil and chosen.invoice ~= nil and SheetLink(letter, chosen.invoice) ~= nil,
 		reply = letter.canReply and letter.sender ~= nil and letter.sender ~= me,
 		back = ns.CanReturn(letter.index) and true or false,
 		delete = letter.canDelete,

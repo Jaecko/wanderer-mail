@@ -13,12 +13,7 @@ local U = W and W.Util
 local Skin = W and W.Skin
 local Safe, Clean = U and U.Safe, U and U.Clean
 
-local ItemClick = rawget(U, "ItemClick") or function(link)
-	if link and IsModifiedClick() and HandleModifiedItemClick then
-		HandleModifiedItemClick(link)
-		return true
-	end
-end
+local ItemClick = U.ItemClick
 
 local MAX_SEND = rawget(_G, "ATTACHMENTS_MAX_SEND") or 12
 local MAX_COD = (rawget(_G, "MAX_COD_AMOUNT") or 10000) * 10000 -- copper: the most asked on delivery
