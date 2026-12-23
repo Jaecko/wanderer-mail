@@ -121,7 +121,7 @@ local function Build(self)
 	self.game:SetPoint("RIGHT", self.help, "LEFT", -6, 0)
 	self.money = Skin.Text(self, "GameTooltipText", "text")
 	-- ("You have", small, over your money; the game look has one line only there: before it)
-	self.moneyCaps = Skin.Caps(self, L.HEAD_YOU_HAVE)
+	self.moneyCaps = Skin.Caps(self, L.YOU_HAVE)
 	if gameLook then
 		self.money:SetPoint("RIGHT", self.game, "LEFT", -18, 0)
 		self.moneyCaps:SetPoint("RIGHT", self.money, "LEFT", -6, 0)

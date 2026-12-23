@@ -214,8 +214,8 @@ end
 
 -- The groups, in order: their title and the take that empties them.
 local GROUPS = {
-	{ key = "auction", mode = "auction", title = function() return L.GROUP_AUCTION end },
-	{ key = "players", mode = "people", title = function() return L.GROUP_PLAYERS end },
+	{ key = "auction", mode = "auction", title = function() return L.AUCTION_HOUSE end },
+	{ key = "players", mode = "people", title = function() return L.PLAYERS end },
 	{ key = "others", mode = "others", title = function() return L.GROUP_OTHERS end },
 }
 
@@ -551,8 +551,8 @@ function ns.BuildInbox(frame)
 	page.pills = {}
 	for _, key in ipairs(PILLS) do
 		local pill = { key = key }
-		pill.label = ({ all = function() return L.FILTER_ALL end, auction = function() return L.GROUP_AUCTION end,
-			players = function() return L.GROUP_PLAYERS end, gold = function() return L.FILTER_GOLD end,
+		pill.label = ({ all = function() return L.FILTER_ALL end, auction = function() return L.AUCTION_HOUSE end,
+			players = function() return L.PLAYERS end, gold = function() return L.FILTER_GOLD end,
 			cod = function() return L.FILTER_COD end })[key]
 		pill.button = Skin.SmallButton(page, "", function() if key == "all" then SetFilter(nil) else SetFilter(key) end end, nil, 22)
 		page.pills[#page.pills + 1] = pill

@@ -157,26 +157,10 @@ ns.LeavingLine = LeavingLine -- (tests)
 
 -- What a letter is ----------------------------------------------------------------------------------------
 -- From the auction house: sold (its gold), won (your item), back to you (expired or canceled), outbid (your gold
--- back), or a sale still pending (nothing to take yet); the loot Forever kept for you (lost, by its sender);
--- else from a player; or to pay on delivery. Told by the game's invoice, else by the subject the game writes
--- for each.
+-- back), or a sale still pending (nothing to take yet): U.AuctionLetter; the loot Forever kept for you (lost, by its
+-- sender); else from a player; or to pay on delivery.
 
-local SUBJECTS = {
-	{ "sold", "AUCTION_SOLD_MAIL_SUBJECT" }, { "won", "AUCTION_WON_MAIL_SUBJECT" },
-	{ "back", "AUCTION_EXPIRED_MAIL_SUBJECT" }, { "back", "AUCTION_REMOVED_MAIL_SUBJECT" },
-	{ "outbid", "AUCTION_OUTBID_MAIL_SUBJECT" },
-}
 local AUCTION = { sold = true, won = true, back = true, outbid = true, pending = true }
-local patterns -- (the subjects as patterns, made once)
-local function Patterns()
-	if patterns then return patterns end
-	patterns = {}
-	for _, known in ipairs(SUBJECTS) do
-		local pattern = U.FormatPattern(_G[known[2]])
-		if pattern then patterns[#patterns + 1] = { known[1], pattern } end
-	end
-	return patterns
-end
 
 local function IsLost(sender)
 	sender = Clean(sender)
@@ -189,22 +173,9 @@ local function IsLost(sender)
 end
 
 local function Kind(index)
-	local _, _, sender, subject, _, cod, _, _, _, _, _, canReply = Safe(GetInboxHeaderInfo, index)
+	local _, _, sender, _, _, cod = Safe(GetInboxHeaderInfo, index)
 	if (Clean(cod) or 0) > 0 then return "cod" end
-	local invoice = Clean(Safe(rawget(_G, "GetInboxInvoiceInfo"), index))
-	if invoice == "seller" then return "sold" end
-	if invoice == "buyer" then return "won" end
-	if invoice == "seller_temp_invoice" then return "pending" end
-	subject = Clean(subject)
-	-- (one that can be answered and sent back is a player's, whatever its subject copies)
-	local fromPlayer = Clean(canReply) and not Clean(Safe(InboxItemCanDelete, index))
-	if type(subject) == "string" and not fromPlayer then
-		for _, known in ipairs(Patterns()) do
-			if subject:match(known[2]) then return known[1] end
-		end
-	end
-	if IsLost(sender) then return "lost" end
-	return "player"
+	return U.AuctionLetter(index) or IsLost(sender) and "lost" or "player"
 end
 ns.LetterKind = Kind
 
@@ -269,15 +240,7 @@ local function IsOnly(index)
 end
 
 -- The item an auction house's letter speaks of, read in its subject ("Auction successful: Linen Cloth"), else nil.
-function ns.SubjectItem(subject)
-	subject = Clean(subject)
-	if type(subject) ~= "string" then return nil end
-	for _, known in ipairs(Patterns()) do
-		local item = subject:match(known[2])
-		if item and item ~= "" then return item end
-	end
-	return nil
-end
+function ns.SubjectItem(subject) return (select(3, U.AuctionSubject(subject))) end
 
 -- The letters a take looks at: all of them, the auction house's, the players', the kept loot, one letter; in
 -- Wanderer's mailbox, a group's ("people": the players', "others": the game's own); never one to pay on delivery,
@@ -1512,7 +1475,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 38 then return W.Print(L.NEEDS_WANDERER) end -- (38: an item found by its name, Skin.Scroller, U.Hear...)
+	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "mail",
 		addon = ADDON,

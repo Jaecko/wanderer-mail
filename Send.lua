@@ -547,7 +547,7 @@ function ns.BuildSend(frame)
 	form.attachNames:SetJustifyH("LEFT")
 	form.attachNames:SetJustifyV("TOP")
 	-- Gold sent, or asked on delivery (only with an item: said when chosen without one).
-	form.moneyCaps = Caption(L.MONEY)
+	form.moneyCaps = Caption(L.COL_GOLD)
 	form.choices = Skin.Choices(page, { { "send", L.SEND_GOLD }, { "cod", L.COD } }, function(key)
 		if key == "cod" and not Attached()[1] then
 			form.choices:Select("send")
@@ -817,7 +817,7 @@ function ns.DrawSend()
 		square.count:SetText(item and item.count > 1 and tostring(item.count) or "")
 		square.plus:SetShown(item == nil)
 	end
-	form.attachCount:SetText(L.ATTACH_COUNT:format(#items, MAX_SEND))
+	form.attachCount:SetText(L.COUNT_OF:format(#items, MAX_SEND))
 	local pad = Pad()
 	local names = {}
 	for _, item in ipairs(items) do names[#names + 1] = item.count > 1 and (item.name .. " ×" .. item.count) or item.name end
