@@ -15,7 +15,7 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 
 local PAD = 14 -- the card's inner margin
 local ICON, TILE, TILE_GAP = 40, 48, 8 -- what the letter holds: the icon, a tile's height, the gap between tiles
-local MAIN, SECOND = Skin and Skin.BUTTON.main or 36, Skin and Skin.BUTTON.normal or 30 -- the main button's height, the quiet ones'
+local MAIN, SECOND = Skin and Skin.BUTTON and Skin.BUTTON.main or 36, Skin and Skin.BUTTON and Skin.BUTTON.normal or 30 -- the main button's height, the quiet ones'
 local COIN = "Interface\\Icons\\INV_Misc_Coin_01"
 local LINES = 4 -- the auction house's account, its lines at most
 local LINE = 22 -- (a summary line and its gap)
