@@ -581,8 +581,7 @@ ns.StartTaking = Start -- (tests)
 
 -- Shortcuts on the inbox's letters -----------------------------------------------------------------------------
 -- Shift+click takes the letter (its gold and items; never one to pay on delivery), where the game has no such
--- click of its own; Ctrl+click sends a player's letter back, after a question. Left to Postal or TSM when they
--- offer their own buttons.
+-- click of its own; Ctrl+click sends a player's letter back, after a question.
 
 -- (the game's own Shift+click, taking a letter, on the clients that have it)
 local function GameTakesOnClick() return rawget(_G, "AutoLootMailItem") ~= nil or rawget(_G, "InboxFrame_OnModifiedClick") ~= nil end

@@ -5,8 +5,7 @@ local L = ns.L
 -- wait, your money; what they hold is the four tiles of the inbox, Inbox.lua), two tabs
 -- (the letters received, the letter you write), the game's own window kept open out of sight: a link brings it
 -- back for this visit (every feature of the game's mailbox stays there), a link beside it comes back here.
--- Escape, or the cross, ends the visit as the game's window does. Postal or TradeSkillMaster's mailing loaded:
--- the game's window is the one used until you choose otherwise (the settings' row "Wanderer's mailbox").
+-- Escape, or the cross, ends the visit as the game's window does.
 
 local W = Wanderer
 local U = W and W.Util
