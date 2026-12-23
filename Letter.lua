@@ -15,7 +15,7 @@ local Safe, Clean = U and U.Safe, U and U.Clean
 
 local PAD = 14 -- the card's inner margin
 local ICON, TILE, TILE_GAP = 40, 48, 8 -- what the letter holds: the icon, a tile's height, the gap between tiles
-local MAIN, SECOND = 40, 30 -- the main button's height, the quiet ones'
+local MAIN, SECOND = Skin and Skin.BUTTON.main or 36, Skin and Skin.BUTTON.normal or 30 -- the main button's height, the quiet ones'
 local COIN = "Interface\\Icons\\INV_Misc_Coin_01"
 local LINES = 4 -- the auction house's account, its lines at most
 local LINE = 22 -- (a summary line and its gap)
@@ -261,11 +261,9 @@ function ns.BuildLetter(frame)
 	pane.card = Skin.Panel(pane)
 	pane.card:SetAllPoints()
 	-- Nothing chosen: a calm line (and the way to write, when the box is empty).
-	pane.invite = Skin.Text(pane, "GameTooltipText", "muted")
-	pane.invite:SetPoint("CENTER", pane, "CENTER", 0, 20)
-	pane.invite:SetJustifyH("CENTER")
+	pane.invite = Skin.Empty(pane)
 	pane.write = Skin.SmallButton(pane, Skin.GlyphText("pencil", "label") .. " " .. L.WRITE_ONE, function() ns.ShowTab("write") end,
-		L.WRITE_ONE_DESC, 24)
+		L.WRITE_ONE_DESC)
 	pane.write:SetPoint("TOP", pane.invite, "BOTTOM", 0, -14)
 	-- Who, when (and when it leaves, in a chip), what about.
 	pane.avatar = ns.Avatar(pane, 46)
@@ -337,7 +335,6 @@ function ns.BuildLetter(frame)
 	for index = 1, 1 + (ATTACHMENTS_MAX_RECEIVE or 16) do pane.squares[index] = Square(pane.child) end
 	-- What can be done: one main action (gold), the others quiet beside it.
 	pane.take = Skin.Button(pane, "", Primary, "main", 140)
-	pane.take:SetHeight(MAIN)
 	pane.take:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", PAD, PAD)
 	Skin.Tooltip(pane.take, function()
 		local letter = pane.letter
@@ -438,7 +435,6 @@ function ns.DrawLetter(known)
 	if not reading then
 		pane.pill:Set(nil)
 		pane.invite:SetText(empty and L.LETTER_NONE or L.LETTER_CHOOSE)
-		pane.invite:SetWidth(math.max(100, width - 40))
 		return
 	end
 	-- Who, when, what about.

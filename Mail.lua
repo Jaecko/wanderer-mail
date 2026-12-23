@@ -694,7 +694,6 @@ local function Block(title, onTake, tip)
 	block.caps:SetPoint("TOPLEFT", block, "TOPLEFT", 12, -10)
 	block.lines = {}
 	block.take = Skin.Button(block, L.TAKE_THESE, onTake)
-	block.take:SetHeight(26)
 	block.take:SetPoint("BOTTOMLEFT", block, "BOTTOMLEFT", 12, 10)
 	block.take:SetPoint("BOTTOMRIGHT", block, "BOTTOMRIGHT", -12, 10)
 	Skin.Tooltip(block.take, tip, "ANCHOR_RIGHT")
@@ -714,7 +713,7 @@ local function FillBlock(block, rows)
 		line:Show()
 	end
 	for index = #rows + 1, #block.lines do block.lines[index]:Hide() end
-	block:SetHeight(10 + 12 + 6 + #rows * LINE_HEIGHT + 10 + 26 + 10)
+	block:SetHeight(10 + 12 + 6 + #rows * LINE_HEIGHT + 10 + block.take:GetHeight() + 10)
 	return rows[1] ~= nil
 end
 
@@ -816,18 +815,16 @@ local function BuildCard()
 	-- The letter you read: taken, or sent back (asked first), as Shift+click and Ctrl+click on it do (a controller
 	-- has neither).
 	card.letter = CreateFrame("Frame", nil, card)
-	card.letter:SetHeight(26)
 	card.letterTake = Skin.Button(card.letter, L.LETTER_TAKE, function()
 		local index = ns.OpenLetter()
 		if index and not running then TakeLetter(index) end
 	end)
-	card.letterTake:SetHeight(26)
+	card.letter:SetHeight(card.letterTake:GetHeight())
 	Skin.Tooltip(card.letterTake, function() return U.UsingPad() and L.LETTER_TAKE_DESC_PAD or L.LETTER_TAKE_DESC end, "ANCHOR_RIGHT")
 	card.letterBack = Skin.Button(card.letter, L.LETTER_RETURN, function()
 		local index = ns.OpenLetter()
 		if index and not running then AskReturn(index) end
 	end)
-	card.letterBack:SetHeight(26)
 	Skin.Tooltip(card.letterBack, function() return U.UsingPad() and L.LETTER_RETURN_DESC_PAD or L.LETTER_RETURN_DESC end, "ANCHOR_RIGHT")
 	-- The next letters the server brought, after a take that left some there.
 	card.goOn = Skin.Button(card, L.GO_ON, function() ns.GoOn() end, "main")
@@ -1475,7 +1472,7 @@ end
 function ns.Init()
 	if not (W and W.RegisterExtension) then return end
 	-- (an older Wanderer is only asked to update, nothing of it is called)
-	if (W.API or 1) < 43 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
+	if (W.API or 1) < 44 then return W.Print(L.NEEDS_WANDERER) end -- (43: the shared words, durations, letters)
 	W.RegisterExtension({
 		key = "mail",
 		addon = ADDON,

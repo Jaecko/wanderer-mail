@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Русский.
 ns.LOCALES.ruRU = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail нужен более новый Wanderer (1.4.248 или новее): обновите его.",
+	NEEDS_WANDERER = "Mail нужен более новый Wanderer (1.4.249 или новее): обновите его.",
 	ENABLE = "Wanderer у почтового ящика",
 	ENABLE_DESC = "Собственное окно почтового ящика Wanderer (или его карточка рядом с окном игры), и ваши получатели в один щелчок. Выключено: окно только игры.",
 	SUMMARY = "Карточка почтового ящика",

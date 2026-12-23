@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: 繁體中文.
 ns.LOCALES.zhTW = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail 需要更新版本的 Wanderer（1.4.248 或更高）：請更新。",
+	NEEDS_WANDERER = "Mail 需要更新版本的 Wanderer（1.4.249 或更高）：請更新。",
 	ENABLE = "郵箱中的 Wanderer",
 	ENABLE_DESC = "Wanderer 自己的郵箱視窗（或遊戲視窗旁的卡片），一鍵選擇收件人。關閉後，只剩遊戲自己的視窗。",
 	SUMMARY = "信箱卡片",

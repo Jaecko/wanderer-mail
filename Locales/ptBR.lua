@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Português.
 ns.LOCALES.ptBR = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail precisa de um Wanderer mais recente (1.4.248 ou posterior): atualize-o.",
+	NEEDS_WANDERER = "Mail precisa de um Wanderer mais recente (1.4.249 ou posterior): atualize-o.",
 	ENABLE = "Wanderer na caixa de correio",
 	ENABLE_DESC = "A janela de caixa de correio do Wanderer (ou o cartão dele ao lado da do jogo), e seus destinatários a um clique. Desligado, a janela é só a do jogo.",
 	SUMMARY = "O cartão da caixa de correio",

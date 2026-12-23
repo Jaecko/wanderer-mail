@@ -20,7 +20,7 @@ local MAX_SQUARE = 96 -- the squares grow with the column, as far as this
 local FORM_SHARE = 0.545 -- of the page's width (less the gap), for the name, subject and words
 local GAP = 18 -- between the two columns
 local PAD, CARD_GAP = 10, 12 -- inside a card, between the cards
-local BUTTONS = 40 -- "Clear" and "Send"
+local BUTTONS = Skin and Skin.BUTTON.main or 36 -- "Clear" and "Send"
 local STATUS = 32 -- under the words: the word on what happened
 local PILL_HEIGHT, DOT, ROW, MORE_WIDTH = 22, 16, 28, 52 -- a suggestion, its disc, a line of them, room for "+N"
 local POOL = 16 -- suggestions made at most (the list of recipients holds that many)
@@ -384,8 +384,8 @@ local function Step(now, direction)
 end
 
 -- (one line: its box is that of one line)
-local function Caption(text)
-	local caps = Skin.Caps(page, text, "kicker")
+local function Caption(text, role)
+	local caps = Skin.Caps(page, text, role)
 	caps:SetWordWrap(false)
 	return caps
 end
@@ -475,41 +475,27 @@ function ns.BuildSend(frame)
 		if Clean(Safe(rawget(_G, "CursorHasItem"))) then return Safe(rawget(_G, "ClickSendMailItemButton")) end
 		if not Pad() then form.body:SetFocus() end
 	end)
-	form.scroll = CreateFrame("ScrollFrame", nil, form.paper)
+	form.scroll = Skin.Scroller(form.paper, { inside = true, step = 30, page = function(area)
+		form.body = CreateFrame("EditBox", nil, area)
+		form.body:SetMultiLine(true)
+		form.body:SetAutoFocus(false)
+		form.body:SetMaxLetters(500)
+		form.body:SetFontObject(Skin.FontFor("ChatFontNormal"))
+		form.body:SetTextInsets(8, 8, 8, 8)
+		form.body:SetWidth(300)
+		return form.body
+	end })
 	form.scroll:SetPoint("TOPLEFT", form.paper, "TOPLEFT", 1, -1)
-	form.scroll:SetPoint("BOTTOMRIGHT", form.paper, "BOTTOMRIGHT", -Skin.SCROLL_WIDTH - 2, 1)
-	form.body = CreateFrame("EditBox", nil, form.scroll)
-	form.body:SetMultiLine(true)
-	form.body:SetAutoFocus(false)
-	form.body:SetMaxLetters(500)
-	form.body:SetFontObject(Skin.FontFor("ChatFontNormal"))
-	form.body:SetTextInsets(8, 8, 8, 8)
-	form.body:SetWidth(300)
-	form.scroll:SetScrollChild(form.body)
+	form.scroll:SetPoint("BOTTOMRIGHT", form.paper, "BOTTOMRIGHT", -1, 1)
 	form.bodyHint = Skin.Text(form.paper, "GameTooltipTextSmall", "muted")
 	form.bodyHint:SetPoint("TOPLEFT", form.paper, "TOPLEFT", 9, -9)
 	form.bodyHint:SetText(L.MESSAGE_HINT)
-	local function Scroll(offset)
-		-- (the words' own height: the game's scroll range over what is shown)
-		local shown = form.scroll:GetHeight() or 0
-		local range = tonumber(Clean(Safe(form.scroll.GetVerticalScrollRange, form.scroll))) or 0
-		local total = shown + range
-		form.offset = math.max(0, math.min(math.max(0, total - shown), offset))
-		form.scroll:SetVerticalScroll(form.offset)
-		form.bar:Set(total, shown, form.offset)
-	end
-	form.offset = 0
-	form.bar = Skin.ScrollBar(form.paper, Scroll)
-	form.bar:SetPoint("TOPRIGHT", form.paper, "TOPRIGHT", -1, -2)
-	form.bar:SetPoint("BOTTOMRIGHT", form.paper, "BOTTOMRIGHT", -1, 2)
-	form.scroll:EnableMouseWheel(true)
-	form.scroll:SetScript("OnMouseWheel", function(_, delta) Scroll(form.offset - delta * 30) end)
 	-- (Enter writes a new line, never sends; Escape lets go; Tab goes back to the name)
 	form.body:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	form.body:SetScript("OnTabPressed", function() form.name:SetFocus() end)
 	form.body:SetScript("OnTextChanged", function(self)
 		form.bodyHint:SetShown((self:GetText() or "") == "" and not self:HasFocus())
-		Scroll(form.offset)
+		form.scroll:ScrollTo(form.scroll.offset)
 	end)
 	form.body:SetScript("OnEditFocusGained", function() form.bodyHint:Hide() end)
 	form.body:SetScript("OnEditFocusLost", function(self) form.bodyHint:SetShown((self:GetText() or "") == "") end)
@@ -521,8 +507,8 @@ function ns.BuildSend(frame)
 		local cursor = form.cursor
 		if not cursor then return end
 		form.cursor = nil
-		local y, height, shown = cursor[1], cursor[2], form.scroll:GetHeight() or 0
-		if y < form.offset then Scroll(y) elseif y + height > form.offset + shown then Scroll(y + height - shown + 8) else Scroll(form.offset) end
+		form.scroll:ScrollTo(form.scroll.offset)
+		form.scroll:Reveal(cursor[1], cursor[2] + 8)
 	end)
 	-- A word on what happened (sending, sent, the game's refusal), under the words.
 	form.status = Skin.Text(page, "GameTooltipTextSmall", "muted")
@@ -530,7 +516,7 @@ function ns.BuildSend(frame)
 	form.status:SetJustifyV("TOP")
 	if form.status.SetMaxLines then form.status:SetMaxLines(2) end
 	-- What it carries: twelve squares (an item dropped anywhere on them, or right-clicked in your bags), then their names.
-	form.attachCaps = Caption(L.ATTACHMENTS)
+	form.attachCaps = Caption(L.ATTACHMENTS, "kicker")
 	form.attachCount = Skin.Text(page, "GameTooltipTextSmall", "muted")
 	form.attachCount:SetJustifyH("RIGHT")
 	form.drop = CreateFrame("Frame", nil, page)
@@ -547,7 +533,7 @@ function ns.BuildSend(frame)
 	form.attachNames:SetJustifyH("LEFT")
 	form.attachNames:SetJustifyV("TOP")
 	-- Gold sent, or asked on delivery (only with an item: said when chosen without one).
-	form.moneyCaps = Caption(L.COL_GOLD)
+	form.moneyCaps = Caption(L.COL_GOLD, "kicker")
 	form.choices = Skin.Choices(page, { { "send", L.SEND_GOLD }, { "cod", L.COD } }, function(key)
 		if key == "cod" and not Attached()[1] then
 			form.choices:Select("send")
@@ -557,7 +543,7 @@ function ns.BuildSend(frame)
 		Clamp()
 		Say(nil)
 		ns.DrawSend()
-	end, 28)
+	end, Skin.BUTTON.small)
 	form.choices:Select("send")
 	form.money = Skin.Money(page, function()
 		Clamp()
@@ -588,7 +574,7 @@ function ns.BuildSend(frame)
 	-- (the list of names stays above the name's own button)
 	form.pick:SetFrameLevel((form.padName:GetFrameLevel() or 1) + 1)
 	-- The summary: the postage, the gold, what you pay, "Clear" and "Send".
-	form.recapCaps = Caption(L.RECAP)
+	form.recapCaps = Caption(L.RECAP, "kicker")
 	form.postageLabel = Skin.Text(page, "GameTooltipText", "soft")
 	form.postageLabel:SetWordWrap(false)
 	form.postage = Skin.Text(page, "GameTooltipText", "text")
@@ -603,10 +589,9 @@ function ns.BuildSend(frame)
 	form.total = Skin.Text(page, "GameTooltipText", "gold")
 	form.total:SetJustifyH("RIGHT")
 	form.send = Skin.Button(page, L.SEND, function() ns.SendLetter() end, "main", 130)
-	form.send:SetHeight(BUTTONS)
 	Skin.Tooltip(form.send, L.SEND_DESC, "ANCHOR_TOP")
 	form.clear = Skin.Button(page, L.CLEAR, function() Clear() end, nil, 90)
-	form.clear:SetHeight(BUTTONS)
+	form.clear:SetHeight(form.send:GetHeight())
 	Skin.Tooltip(form.clear, L.CLEAR_DESC, "ANCHOR_TOP")
 	function page:Fit() ns.DrawSend() end
 end
@@ -665,7 +650,7 @@ local function Layout(width, height, rows)
 		local title = tight and 0 or step
 		local note = cod and math.max(14, U.Measure(form.moneyNote, "GetStringHeight", 28)) + 8 or 0
 		recapHeight = 2 * PAD + title + recapLines + 8 + BUTTONS
-		goldHeight = 2 * PAD + title + 28 + 8 + 28 + note
+		goldHeight = 2 * PAD + title + Skin.BUTTON.small + 8 + 28 + note
 		hint = Skin.Within(U.Measure(form.attachNames, "GetStringHeight", 14), 14, 42 * grow)
 		local room = height - recapHeight - goldHeight - 2 * CARD_GAP - (2 * PAD + 16 + 8 + 8 + hint)
 		box = math.floor(math.min((inner - (PER_ROW - 1) * SQUARE_GAP) / PER_ROW, (room - SQUARE_GAP) / 2))
@@ -699,8 +684,8 @@ local function Layout(width, height, rows)
 	form.moneyCaps:SetPoint("TOPLEFT", page, "TOPLEFT", right + PAD, -(goldTop + PAD))
 	form.moneyCaps:SetShown(not tight)
 	Put(form.choices, right + PAD, goldTop + PAD + title)
-	Put(form.money, right + PAD, goldTop + PAD + title + 28 + 8)
-	Put(form.moneyNote, right + PAD, goldTop + PAD + title + 28 + 8 + 28 + 8, inner)
+	Put(form.money, right + PAD, goldTop + PAD + title + Skin.BUTTON.small + 8)
+	Put(form.moneyNote, right + PAD, goldTop + PAD + title + Skin.BUTTON.small + 8 + 28 + 8, inner)
 	-- The summary.
 	local recapTop = math.max(goldTop + goldHeight + CARD_GAP, height - recapHeight)
 	Put(form.recapCard, right, recapTop, rightWidth, recapHeight)

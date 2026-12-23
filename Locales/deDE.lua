@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Deutsch.
 ns.LOCALES.deDE = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail braucht ein neueres Wanderer (1.4.248 oder später): aktualisiert es.",
+	NEEDS_WANDERER = "Mail braucht ein neueres Wanderer (1.4.249 oder später): aktualisiert es.",
 	ENABLE = "Wanderer am Briefkasten",
 	ENABLE_DESC = "Wanderers eigenes Briefkastenfenster (oder seine Karte neben dem des Spiels), und eure Empfänger einen Klick entfernt. Aus, ist das Fenster allein das des Spiels.",
 	SUMMARY = "Die Briefkasten-Karte",
