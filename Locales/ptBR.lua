@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Português.
 ns.LOCALES.ptBR = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail precisa de um Wanderer mais recente (1.4.249 ou posterior): atualize-o.",
+	NEEDS_WANDERER = "Mail precisa de um Wanderer mais recente (1.4.253 ou posterior): atualize-o.",
 	ENABLE = "Wanderer na caixa de correio",
 	ENABLE_DESC = "A janela de caixa de correio do Wanderer (ou o cartão dele ao lado da do jogo), e seus destinatários a um clique. Desligado, a janela é só a do jogo.",
 	SUMMARY = "O cartão da caixa de correio",
@@ -16,7 +16,7 @@ ns.LOCALES.ptBR = {
 	RECENT_TIP = "Escrito recentemente",
 	SLASH_NEW = "Correio: uma carta espera por você. Numa caixa de correio, o Wanderer pega suas cartas num clique.",
 	SLASH_NONE = "Correio: nenhuma carta nova. Numa caixa de correio, o Wanderer pega suas cartas num clique.",
-	NEWS_LINES = "A caixa de correio do Wanderer: todas as cartas numa só lista, por grupos (casa de leilões, jogadores, outras), cada grupo com seu Pegar tudo; a carta lida ali mesmo, seu ouro e itens em quadrados, Responder, Devolver e Apagar ao lado.\nEscrever: seus personagens, amigos e guilda a um clique, doze quadrados para itens, ouro enviado ou a pagar na entrega, a postagem; uma pergunta antes de qualquer ouro sair.\nA caixa de correio do jogo fica sempre a um clique (Janela do jogo). Com Postal ou TradeSkillMaster, a janela do jogo fica, com o cartão ao lado como antes.\nAs cartas dos seus outros personagens prestes a deixar a caixa: um aviso ao entrar, e a linha deles na janela de personagens do Wanderer.",
+	NEWS_LINES = "Suas cartas separadas com um clique: quatro quadros no alto da caixa de correio, \"A pegar\", \"Itens\", \"A pagar\" e \"Logo perdidas\".\nUm recibo para suas vendas: uma venda da casa de leilões se abre como um recibo, com o que rendeu a mais que no mercador.\nUma caixa de correio redesenhada: um retrato por carta, o ouro e os itens num relance, e uma cor de alerta abaixo de três dias.\nEscrever com mais clareza: na aba \"Escrever\", os nomes sugeridos por grupo, doze grandes quadros e um resumo do que você paga antes de enviar.",
 	MAIL_TAKE_ALL = "Pegar tudo",
 	MAIL_TAKE_ALL_DESC = "Pega o ouro e os itens de cada carta. As cartas a pagar na entrega e as de um mestre do jogo ficam para você (a de um mestre do jogo: pegue carta por carta). Nada é apagado.",
 	MSG_MAIL_TAKEN = "Correio: %s e %s retirados.",

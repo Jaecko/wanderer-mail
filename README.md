@@ -1,7 +1,7 @@
 # Wanderer Mail
 
 Wanderer at the mailbox. Made for World of Warcraft Forever.
-An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wanderer 1.4 or later.
+An extension of [Wanderer](https://github.com/Jaecko/wanderer): it needs Wanderer 1.4.253 or later.
 
 - Wanderer's mailbox, in place of the game's window: a heading that says what waits (the letters, the gold to take, what is to pay on delivery, the next letter leaving, your free slots); every letter in one list, grouped (the auction house's, the players', the others), each group with its own Take all; the letter chosen read in place (its words, the auction house's account, its gold and items as squares: a click takes one, Shift links it, Ctrl tries it on), with Take, Pay and take (asked first, the amount said), Reply, Send it back (asked first), Delete (only where the game allows it, asked first while it still holds something), Report (in the game's window, where its button is) and Keep a copy.
 - Write, in the same window: the name completed as you type, your characters, the players you wrote to lately, your friends and your guild online one click away; the subject, the message (Enter starts a new line, never sends), twelve squares for items (dropped on them, or right-clicked in your bags), gold sent or cash on delivery (never more than you have), the postage; Send asks first when gold leaves or is asked.

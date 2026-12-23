@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Deutsch.
 ns.LOCALES.deDE = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail braucht ein neueres Wanderer (1.4.249 oder später): aktualisiert es.",
+	NEEDS_WANDERER = "Mail braucht ein neueres Wanderer (1.4.253 oder später): aktualisiert es.",
 	ENABLE = "Wanderer am Briefkasten",
 	ENABLE_DESC = "Wanderers eigenes Briefkastenfenster (oder seine Karte neben dem des Spiels), und eure Empfänger einen Klick entfernt. Aus, ist das Fenster allein das des Spiels.",
 	SUMMARY = "Die Briefkasten-Karte",
@@ -16,7 +16,7 @@ ns.LOCALES.deDE = {
 	RECENT_TIP = "Zuletzt angeschrieben",
 	SLASH_NEW = "Post: ein Brief wartet auf euch. An einem Briefkasten nimmt Wanderer eure Briefe mit einem Klick.",
 	SLASH_NONE = "Post: kein neuer Brief. An einem Briefkasten nimmt Wanderer eure Briefe mit einem Klick.",
-	NEWS_LINES = "Wanderers eigener Briefkasten: alle Briefe in einer Liste, nach Gruppen (Auktionshaus, Spieler, Andere), jede Gruppe mit ihrem Alles nehmen; der Brief direkt gelesen, sein Gold und seine Gegenstände als Felder, Antworten, Zurücksenden und Löschen daneben.\nSchreiben: eure Charaktere, Freunde und Gilde einen Klick entfernt, zwölf Felder für Gegenstände, Gold oder Nachnahme, das Porto; eine Frage, bevor Gold geht.\nDer Briefkasten des Spiels bleibt immer einen Klick entfernt (Spielfenster). Mit Postal oder TradeSkillMaster bleibt das Fenster des Spiels, die Karte daneben wie zuvor.\nBriefe eurer anderen Charaktere, die bald ihren Briefkasten verlassen: ein Hinweis beim Einloggen und ihre Zeile in Wanderers Charakterfenster.",
+	NEWS_LINES = "Deine Briefe mit einem Klick sortiert: vier Kacheln oben im Briefkasten, „Zu nehmen“, „Gegenstände“, „Zu zahlen“ und „Bald verloren“.\nEin Beleg für deine Verkäufe: Ein Verkauf im Auktionshaus öffnet sich als Beleg, mit dem, was er mehr gebracht hat als beim Händler.\nEin neu gestalteter Briefkasten: ein Porträt pro Brief, Gold und Gegenstände auf einen Blick und eine Warnfarbe unter drei Tagen.\nÜbersichtlicher schreiben: im Reiter „Schreiben“ Namen nach Gruppen vorgeschlagen, zwölf große Felder und eine Übersicht deiner Kosten vor dem Senden.",
 	MAIL_TAKE_ALL = "Alles nehmen",
 	MAIL_TAKE_ALL_DESC = "Nimmt Gold und Gegenstände aus jedem Brief. Briefe per Nachnahme und Briefe eines Spielleiters bleiben für dich (den eines Spielleiters nimmst du Brief für Brief). Nichts wird gelöscht.",
 	MSG_MAIL_TAKEN = "Post: %s und %s genommen.",

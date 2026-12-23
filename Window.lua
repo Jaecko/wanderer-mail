@@ -162,7 +162,7 @@ local function Lay()
 end
 
 local function Create()
-	Skin.Window({ name = "WandererMailWindow", kicker = L.KICKER, title = "", titleFont = "GameFontNormalLarge", settings = "ext:mail",
+	Skin.Window({ name = "WandererMailWindow", kicker = L.KICKER, title = "", titleFont = "GameFontNormalLarge", settings = { "ext:mail", "MAIL_SOONESTFIRST" },
 		help = L.HINT_INBOX .. "\n" .. L.ATTACH_HINT, helpPad = L.HINT_INBOX_PAD .. "\n" .. L.ATTACH_HINT_PAD,
 		point = { "TOPLEFT", UIParent, "TOPLEFT", 24, -110 }, save = "mailPos", key = "mail",
 		-- (the game's own sounds of the mailbox; quiet when the visit itself opens or ends: the game's window plays them)

@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Español.
 ns.LOCALES.esES = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail necesita un Wanderer más reciente (1.4.249 o posterior): actualízalo.",
+	NEEDS_WANDERER = "Mail necesita un Wanderer más reciente (1.4.253 o posterior): actualízalo.",
 	ENABLE = "Wanderer en el buzón",
 	ENABLE_DESC = "La ventana de buzón propia de Wanderer (o su tarjeta junto a la del juego), y tus destinatarios a un clic. Desactivado, la ventana es solo la del juego.",
 	SUMMARY = "La tarjeta del buzón",
@@ -16,7 +16,7 @@ ns.LOCALES.esES = {
 	RECENT_TIP = "Escrito hace poco",
 	SLASH_NEW = "Correo: una carta te espera. En un buzón, Wanderer coge tus cartas en un clic.",
 	SLASH_NONE = "Correo: ninguna carta nueva. En un buzón, Wanderer coge tus cartas en un clic.",
-	NEWS_LINES = "El buzón propio de Wanderer: todas las cartas en una sola lista, por grupos (casa de subastas, jugadores, otras), cada grupo con su Cogerlo todo; la carta leída en el sitio, su oro y sus objetos en casillas, Responder, Devolverla y Borrar al lado.\nEscribir: tus personajes, amigos y hermandad a un clic, doce casillas para objetos, oro enviado o contra reembolso, el franqueo; una pregunta antes de que salga oro.\nEl buzón del juego siempre a un clic (Ventana del juego). Con Postal o TradeSkillMaster, se queda la ventana del juego, con la tarjeta al lado como antes.\nLas cartas de tus otros personajes a punto de salir de su buzón: un aviso al conectarte, y su línea en la ventana de personajes de Wanderer.",
+	NEWS_LINES = "Tus cartas ordenadas con un clic: cuatro casillas en lo alto del buzón, «Por tomar», «Objetos», «Por pagar» y «Pronto perdidas».\nUn recibo para tus ventas: una venta de la casa de subastas se abre como un recibo, con lo que dio de más que un mercader.\nUn buzón rediseñado: un retrato por carta, su oro y sus objetos de un vistazo, y un color de aviso por debajo de tres días.\nEscribir con más claridad: en la pestaña «Escribir», los nombres propuestos por grupo, doce grandes casillas y un resumen de lo que pagas antes de enviar.",
 	MAIL_TAKE_ALL = "Cogerlo todo",
 	MAIL_TAKE_ALL_DESC = "Toma el oro y los objetos de cada carta. Las cartas contra reembolso y las de un maestro del juego se te dejan (la de un maestro del juego: tómala carta por carta). No se borra nada.",
 	MSG_MAIL_TAKEN = "Correo: %s y %s recogidos.",

@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Italiano.
 ns.LOCALES.itIT = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail ha bisogno di un Wanderer più recente (1.4.249 o successivo): aggiornalo.",
+	NEEDS_WANDERER = "Mail ha bisogno di un Wanderer più recente (1.4.253 o successivo): aggiornalo.",
 	ENABLE = "Wanderer alla cassetta della posta",
 	ENABLE_DESC = "La finestra della cassetta di Wanderer (o la sua scheda accanto a quella del gioco), e i tuoi destinatari a un clic. Disattivato, la finestra è solo quella del gioco.",
 	SUMMARY = "La scheda della cassetta",
@@ -16,7 +16,7 @@ ns.LOCALES.itIT = {
 	RECENT_TIP = "Scritto di recente",
 	SLASH_NEW = "Posta: una lettera ti aspetta. A una cassetta della posta, Wanderer prende le tue lettere in un clic.",
 	SLASH_NONE = "Posta: nessuna nuova lettera. A una cassetta della posta, Wanderer prende le tue lettere in un clic.",
-	NEWS_LINES = "La cassetta di Wanderer: tutte le lettere in una sola lista, a gruppi (casa d'aste, giocatori, altre), ogni gruppo con il suo Prendi tutto; la lettera letta sul posto, il suo oro e i suoi oggetti in caselle, Rispondi, Rimandala ed Elimina accanto.\nScrivi: i tuoi personaggi, amici e gilda a un clic, dodici caselle per gli oggetti, oro inviato o in contrassegno, l'affrancatura; una domanda prima che parta dell'oro.\nLa cassetta del gioco è sempre a un clic (Finestra del gioco). Con Postal o TradeSkillMaster resta la finestra del gioco, con la scheda accanto come prima.\nLe lettere degli altri tuoi personaggi in procinto di lasciare la loro cassetta: un avviso all'accesso, e la loro riga nella finestra dei personaggi di Wanderer.",
+	NEWS_LINES = "Le tue lettere ordinate con un clic: quattro riquadri in cima alla cassetta, «Da prendere», «Oggetti», «Da pagare» e «Presto perse».\nUna ricevuta per le tue vendite: una vendita della casa d'aste si apre come una ricevuta, con quanto ha reso in più rispetto al mercante.\nUna cassetta della posta ridisegnata: un ritratto per lettera, il suo oro e i suoi oggetti a colpo d'occhio, e un colore d'avviso sotto i tre giorni.\nScrivere con più chiarezza: nella scheda «Scrivi», i nomi proposti per gruppo, dodici grandi caselle e un riepilogo di ciò che paghi prima dell'invio.",
 	MAIL_TAKE_ALL = "Prendi tutto",
 	MAIL_TAKE_ALL_DESC = "Prende l'oro e gli oggetti di ogni lettera. Le lettere in contrassegno e quelle di un game master restano a te (quella di un game master: prendila lettera per lettera). Non si cancella nulla.",
 	MSG_MAIL_TAKEN = "Posta: ritirati %s e %s.",

@@ -3,7 +3,7 @@ local _, ns = ...
 -- Wanderer Mail: Français.
 ns.LOCALES.frFR = {
 	ADDON = "Wanderer Mail",
-	NEEDS_WANDERER = "Mail a besoin d'un Wanderer plus récent (1.4.249 ou plus) : mettez-le à jour.",
+	NEEDS_WANDERER = "Mail a besoin d'un Wanderer plus récent (1.4.253 ou plus) : mettez-le à jour.",
 	ENABLE = "Wanderer à la boîte aux lettres",
 	ENABLE_DESC = "La fenêtre de boîte aux lettres de Wanderer (ou sa carte à côté de celle du jeu), et vos destinataires à un clic. Désactivé, la fenêtre redevient celle du jeu seul.",
 	SUMMARY = "La carte de la boîte aux lettres",
@@ -16,7 +16,7 @@ ns.LOCALES.frFR = {
 	RECENT_TIP = "Écrit récemment",
 	SLASH_NEW = "Courrier : une lettre vous attend. À une boîte aux lettres, Wanderer prend vos lettres d'un clic.",
 	SLASH_NONE = "Courrier : pas de nouvelle lettre. À une boîte aux lettres, Wanderer prend vos lettres d'un clic.",
-	NEWS_LINES = "La boîte aux lettres de Wanderer : toutes les lettres dans une seule liste, par groupe (hôtel des ventes, joueurs, autres), chaque groupe avec son Tout prendre ; la lettre lue sur place, son or et ses objets en cases, Répondre, Le renvoyer et Supprimer à côté.\nÉcrire : vos personnages, vos amis et votre guilde à un clic, douze cases pour les objets, de l'or envoyé ou contre remboursement, l'affranchissement ; une question avant que de l'or ne parte.\nLa boîte aux lettres du jeu reste toujours à un clic (Fenêtre du jeu). Avec Postal ou TradeSkillMaster, la fenêtre du jeu reste, avec la carte à côté comme avant.\nLes lettres de vos autres personnages sur le point de quitter leur boîte : un avis à la connexion, et leur ligne dans la fenêtre des personnages de Wanderer.",
+	NEWS_LINES = "Vos lettres triées d'un clic : quatre tuiles en haut de la boîte, « À prendre », « Objets », « À payer » et « Bientôt perdues ».\nUn reçu pour vos ventes : une vente de l'hôtel des ventes s'ouvre comme un reçu, avec ce qu'elle a rapporté de plus qu'au marchand.\nUne boîte aux lettres redessinée : un portrait par lettre, son or et ses objets d'un coup d'œil, et une couleur d'alerte sous trois jours.\nÉcrire plus clairement : dans l'onglet « Écrire », les noms proposés par groupe, douze grandes cases et un résumé de ce que vous payez avant l'envoi.",
 	MAIL_TAKE_ALL = "Tout prendre",
 	MAIL_TAKE_ALL_DESC = "Prend l'or et les objets de chaque lettre. Les lettres contre remboursement et celles d'un maître du jeu vous sont laissées (celle d'un maître du jeu : prenez-la lettre par lettre). Rien n'est supprimé.",
 	MSG_MAIL_TAKEN = "Courrier : %s et %s pris.",
